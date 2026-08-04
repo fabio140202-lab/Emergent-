@@ -187,7 +187,11 @@ def build_dps_xml(empresa: Dict, nota: Dict, tp_amb: int = 2) -> Tuple[str, str]
     """Constrói DPS XML segundo o Padrão Nacional. Retorna (xml_string, dps_id)."""
     ns = NAMESPACE
     cnpj = _only_digits(empresa["cnpj"]).zfill(14)
-    serie = empresa.get("serie_dps", "00001")
+    # Série da DPS. No <serie> enviamos SEM zeros à esquerda (formato numérico),
+    # mas no cálculo do Id da DPS a série é preenchida com zeros até 5 dígitos.
+    # Faixa para "aplicativo próprio / certificado digital": 1 a 49999.
+    serie_raw = str(empresa.get("serie_dps", "1")).strip().lstrip("0") or "1"
+    serie = serie_raw  # valor usado dentro da tag <serie>
     numero = int(nota["numero_dps"])
     cod_municipio = _only_digits(empresa.get("codigo_municipio", "")).zfill(7)
     # tpInsc: 1 = CPF, 2 = CNPJ. Detecta pelo tamanho do documento efetivo (14=CNPJ).
