@@ -193,7 +193,12 @@ def build_dps_xml(empresa: Dict, nota: Dict, tp_amb: int = 2) -> Tuple[str, str]
     # tpInsc: 1 = CPF, 2 = CNPJ. Detecta pelo tamanho do documento efetivo (14=CNPJ).
     tp_insc = "2" if len(_only_digits(empresa["cnpj"])) == 14 else "1"
     dps_id = build_dps_id(cnpj, serie, numero, cod_municipio=cod_municipio, tp_insc=tp_insc)
-    dh_emi = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    # dhEmi: horário do Brasil (UTC-3) com margem de 30s para trás para evitar
+    # rejeição E0008 ("data de emissão posterior ao processamento") por diferença
+    # de relógio entre o servidor de aplicação e o servidor SEFIN.
+    from datetime import timedelta
+    br_tz = timezone(timedelta(hours=-3))
+    dh_emi = (datetime.now(br_tz) - timedelta(seconds=30)).replace(microsecond=0).isoformat()
 
     E = lambda tag, text=None, parent=None: _sub(parent, ns, tag, text)  # noqa
 
