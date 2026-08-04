@@ -1,0 +1,22 @@
+{
+  "summary": "Frontend regression test for CNPJ auto-fill on /empresa. Registered a fresh user (no persisted empresa) and verified: (1) The 'Consultar' button data-testid='cnpj-consultar' is now present next to e-cnpj input. (2) onBlur also triggers consultarCNPJ. (3) Clicking Consultar with CNPJ 47960950000121 correctly disables the button and shows Loader2 with animate-spin during the async call to BrasilAPI+IBGE. (4) After ~2-3s, all target fields are auto-populated: e-razao='MAGAZINE LUIZA S/A', e-uf='SP', e-cmun='3516200', e-log='RUA VOLUNTARIOS DA FRANCA', e-bairro='CENTRO'. Toast 'Dados carregados da Receita: MAGAZINE LUIZA S/A' shown. (5) CodeCombobox regression on NBS/LC116 still functional — LC116='01.05' shows description 'Licenciamento ou cessão de direito de uso de programas de computação'; NBS combobox opens with suggestion '1.0201.10.00 - Serviços de intermediação de negócios em geral (marketplace)'.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "consultarCNPJ is triggered on every onBlur even after data is loaded — consider guarding with a check to avoid redundant BrasilAPI hits when the CNPJ hasn't changed since the last successful fetch.",
+    "The CNPJ input has no mask/formatting; users pasting formatted CNPJ (with dots/slash) works only because of the internal .replace(/\\D/g,'') sanitizer — nice, but the value stored in form.cnpj may end up formatted or not depending on API response. Consistent normalization recommended."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "n/a (skipped)", "frontend": "100%"},
+  "test_credentials": "Registered ephemeral test user t1test<timestamp>@ex.com / Pass@2026 for this run.",
+  "seed_data_creation": "None (ephemeral registration only).",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "CNPJ auto-fill + spinner + button + onBlur flow all verified working on live URL. NBS/LC116 CodeCombobox regression OK. Regression from iteration 2 (missing cnpj-consultar button) is fully resolved."
+}

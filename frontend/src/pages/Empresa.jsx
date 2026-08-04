@@ -101,7 +101,32 @@ export default function Empresa() {
           <div className="p-6 grid grid-cols-2 gap-4">
             <Field label="Razão social" value={form.razao_social} onChange={(v) => set("razao_social", v)} testid="e-razao" full />
             <Field label="Nome fantasia" value={form.nome_fantasia} onChange={(v) => set("nome_fantasia", v)} testid="e-fantasia" />
-            <Field label="CNPJ" value={form.cnpj} onChange={(v) => set("cnpj", v)} testid="e-cnpj" required />
+            <div className="col-span-2">
+              <label className="text-xs font-bold uppercase tracking-[0.2em] text-neutral-500 block mb-2">
+                CNPJ <span className="text-[#E60000]">*</span>
+                <span className="ml-2 normal-case tracking-normal font-normal text-neutral-400">— preenchimento automático via Receita</span>
+              </label>
+              <div className="flex gap-2">
+                <input
+                  data-testid="e-cnpj"
+                  required
+                  value={form.cnpj ?? ""}
+                  onChange={(e) => set("cnpj", e.target.value)}
+                  onBlur={consultarCNPJ}
+                  placeholder="00.000.000/0000-00"
+                  className="flex-1 px-3 py-2.5 border border-neutral-300 bg-white text-sm focus:border-[#002FA7] focus:outline-none focus:ring-1 focus:ring-[#002FA7]"
+                />
+                <button
+                  type="button"
+                  onClick={consultarCNPJ}
+                  disabled={cnpjLoading}
+                  data-testid="cnpj-consultar"
+                  className="px-4 py-2.5 bg-black hover:bg-neutral-800 text-white text-xs font-bold uppercase tracking-wider flex items-center gap-2 disabled:opacity-60 transition-colors duration-200"
+                >
+                  {cnpjLoading ? <Loader2 size={14} className="animate-spin" /> : "Consultar"}
+                </button>
+              </div>
+            </div>
             <Field label="Inscrição municipal" value={form.inscricao_municipal} onChange={(v) => set("inscricao_municipal", v)} testid="e-im" />
             <Field label="Código IBGE do município (7 dígitos)" value={form.codigo_municipio} onChange={(v) => set("codigo_municipio", v)} testid="e-cmun" required />
             <Field label="UF" value={form.endereco_uf} onChange={(v) => set("endereco_uf", v)} testid="e-uf" />
