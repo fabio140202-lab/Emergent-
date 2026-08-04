@@ -272,6 +272,30 @@ def build_dps_xml(empresa: Dict, nota: Dict, tp_amb: int = 2) -> Tuple[str, str]
         E("semDoc", "1", tom)
     E("xNome", (nota["tomador_nome"] or "Consumidor Shopee")[:150], tom)
 
+    # Endereço do tomador. Presente no XML autorizado da Sefin Nacional.
+    # A ordem exigida pelo XSD é: endNac (cMun + CEP) → xLgr → nro → xCpl → xBairro.
+    tom_cMun = _only_digits(nota.get("tomador_codigo_municipio", ""))
+    tom_cep = _only_digits(nota.get("tomador_cep", ""))
+    tom_lgr = (nota.get("tomador_logradouro") or "").strip()
+    tom_nro = (nota.get("tomador_numero") or "").strip()
+    tom_cpl = (nota.get("tomador_complemento") or "").strip()
+    tom_bai = (nota.get("tomador_bairro") or "").strip()
+    if tom_cMun or tom_cep or tom_lgr or tom_bai:
+        end_tom = etree.SubElement(tom, f"{{{ns}}}end")
+        endNac_tom = etree.SubElement(end_tom, f"{{{ns}}}endNac")
+        if tom_cMun:
+            E("cMun", tom_cMun.zfill(7), endNac_tom)
+        if tom_cep:
+            E("CEP", tom_cep.zfill(8), endNac_tom)
+        if tom_lgr:
+            E("xLgr", tom_lgr[:255], end_tom)
+        if tom_nro:
+            E("nro", tom_nro[:60], end_tom)
+        if tom_cpl:
+            E("xCpl", tom_cpl[:156], end_tom)
+        if tom_bai:
+            E("xBairro", tom_bai[:60], end_tom)
+
     # Serviço
     serv = etree.SubElement(inf, f"{{{ns}}}serv")
     # locPrest — local da prestação do serviço (obrigatório).

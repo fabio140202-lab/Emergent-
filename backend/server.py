@@ -22,7 +22,7 @@ load_dotenv(ROOT_DIR / '.env')
 from models import (
     UserCreate, UserLogin, UserPublic,
     EmpresaCreate, EmpresaUpdate, Empresa,
-    Lote, Nota, CriarLoteRequest, NotaCreatePreview,
+    Lote, Nota, CriarLoteRequest, NotaCreatePreview, NotaUpdate,
 )
 from auth_utils import hash_password, verify_password, create_token, get_current_user_id
 from nfse_service import (
@@ -304,6 +304,66 @@ async def get_lote(lote_id: str, user_id: str = Depends(get_current_user_id)):
         raise HTTPException(404, "Lote não encontrado")
     notas = await db.notas.find({"lote_id": lote_id}, {"_id": 0, "xml_dps": 0, "xml_nfse": 0}).to_list(5000)
     return {"lote": lote, "notas": notas}
+
+
+@api.patch("/notas/{nota_id}")
+async def atualizar_nota(nota_id: str, payload: NotaUpdate, user_id: str = Depends(get_current_user_id)):
+    """Edita dados de uma nota (útil para preencher endereço do tomador antes de emitir)."""
+    nota = await db.notas.find_one({"id": nota_id}, {"_id": 0})
+    if not nota:
+        raise HTTPException(404, "Nota não encontrada")
+    lote = await db.lotes.find_one({"id": nota["lote_id"], "user_id": user_id}, {"_id": 0})
+    if not lote:
+        raise HTTPException(404, "Lote não pertence ao usuário")
+    if nota.get("status") == "AUTORIZADA":
+        raise HTTPException(400, "Nota já autorizada não pode ser editada")
+    campos = {k: v for k, v in payload.model_dump(exclude_unset=True).items() if v is not None}
+    if not campos:
+        return {"ok": True, "atualizados": 0}
+    campos["atualizado_em"] = _now()
+    await db.notas.update_one({"id": nota_id}, {"$set": campos})
+    return {"ok": True, "atualizados": len(campos)}
+
+
+@api.post("/notas/{nota_id}/preencher-tomador")
+async def preencher_tomador_por_cnpj(nota_id: str, user_id: str = Depends(get_current_user_id)):
+    """Consulta o CNPJ do tomador na Receita e preenche automaticamente o endereço."""
+    nota = await db.notas.find_one({"id": nota_id}, {"_id": 0})
+    if not nota:
+        raise HTTPException(404, "Nota não encontrada")
+    lote = await db.lotes.find_one({"id": nota["lote_id"], "user_id": user_id}, {"_id": 0})
+    if not lote:
+        raise HTTPException(404, "Lote não pertence ao usuário")
+    doc = re.sub(r"\D", "", nota.get("tomador_documento", ""))
+    if len(doc) != 14:
+        raise HTTPException(400, "Tomador precisa ter CNPJ válido (14 dígitos)")
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as c:
+            r = await c.get(f"https://brasilapi.com.br/api/cnpj/v1/{doc}")
+            if r.status_code != 200:
+                raise HTTPException(502, f"Falha ao consultar Receita ({r.status_code})")
+            data = r.json()
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(502, f"Erro ao consultar Receita: {e}")
+    municipio_nome = data.get("municipio") or ""
+    uf = data.get("uf") or ""
+    codigo_ibge = await _municipio_ibge(municipio_nome, uf)
+    logradouro = (f"{data.get('descricao_tipo_de_logradouro') or ''} {data.get('logradouro') or ''}").strip()
+    campos = {
+        "tomador_nome": data.get("razao_social") or nota.get("tomador_nome", ""),
+        "tomador_logradouro": logradouro,
+        "tomador_numero": data.get("numero") or "",
+        "tomador_complemento": data.get("complemento") or "",
+        "tomador_bairro": data.get("bairro") or "",
+        "tomador_cep": (data.get("cep") or "").replace(".", "").replace("-", ""),
+        "tomador_uf": uf,
+        "tomador_codigo_municipio": codigo_ibge or "",
+        "atualizado_em": _now(),
+    }
+    await db.notas.update_one({"id": nota_id}, {"$set": campos})
+    return {"ok": True, "tomador": campos}
 
 
 @api.post("/notas/{nota_id}/reemitir")

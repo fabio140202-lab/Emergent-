@@ -94,6 +94,15 @@ class NotaCreatePreview(BaseModel):
     descricao: str
     data_competencia: str
     referencia_shopee: str = ""
+    # Endereço do tomador (opcional na criação, obrigatório em muitos municípios
+    # para emissão da NFS-e conforme leiaute do Sistema Nacional).
+    tomador_codigo_municipio: str = ""      # Código IBGE 7 dígitos
+    tomador_cep: str = ""
+    tomador_logradouro: str = ""
+    tomador_numero: str = ""
+    tomador_complemento: str = ""
+    tomador_bairro: str = ""
+    tomador_uf: str = ""
 
 
 class Nota(BaseModel):
@@ -107,6 +116,14 @@ class Nota(BaseModel):
     descricao: str
     data_competencia: str
     referencia_shopee: str = ""
+    # Endereço do tomador
+    tomador_codigo_municipio: str = ""
+    tomador_cep: str = ""
+    tomador_logradouro: str = ""
+    tomador_numero: str = ""
+    tomador_complemento: str = ""
+    tomador_bairro: str = ""
+    tomador_uf: str = ""
     status: str = "PENDENTE"  # PENDENTE, PROCESSANDO, AUTORIZADA, ERRO
     mensagem_erro: Optional[str] = None
     chave_acesso: Optional[str] = None
@@ -116,6 +133,22 @@ class Nota(BaseModel):
     protocolo: Optional[str] = None
     criado_em: str = Field(default_factory=_now_iso)
     atualizado_em: str = Field(default_factory=_now_iso)
+
+
+class NotaUpdate(BaseModel):
+    """Permite editar dados de uma nota antes da emissão (ex.: endereço do tomador)."""
+    tomador_nome: Optional[str] = None
+    tomador_documento: Optional[str] = None
+    valor_servico: Optional[float] = None
+    descricao: Optional[str] = None
+    data_competencia: Optional[str] = None
+    tomador_codigo_municipio: Optional[str] = None
+    tomador_cep: Optional[str] = None
+    tomador_logradouro: Optional[str] = None
+    tomador_numero: Optional[str] = None
+    tomador_complemento: Optional[str] = None
+    tomador_bairro: Optional[str] = None
+    tomador_uf: Optional[str] = None
 
 
 class Lote(BaseModel):
