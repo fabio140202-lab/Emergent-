@@ -206,6 +206,8 @@ def build_dps_xml(empresa: Dict, nota: Dict, tp_amb: int = 2) -> Tuple[str, str]
     E("nDPS", str(numero), inf)
     E("dCompet", nota["data_competencia"], inf)
     E("tpEmit", "1", inf)  # 1=Prestador
+    # cLocEmi — código IBGE (7 dígitos) do município de emissão. Obrigatório.
+    E("cLocEmi", cod_municipio, inf)
 
     # Prestador
     prest = etree.SubElement(inf, f"{{{ns}}}prest")
