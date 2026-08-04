@@ -278,9 +278,11 @@ def build_dps_xml(empresa: Dict, nota: Dict, tp_amb: int = 2) -> Tuple[str, str]
     E("vServ", f"{float(nota['valor_servico']):.2f}", vserv)
     tributacao = etree.SubElement(valores, f"{{{ns}}}trib")
     tribMun = etree.SubElement(tributacao, f"{{{ns}}}tribMun")
+    # tribISSQN: 1=Tributável, 2=Exportação, 3=Não sujeita, 4=Imune,
+    # 5/6=Exigibilidade suspensa. A alíquota (pAliq) NÃO é declarada aqui —
+    # o SEFIN Nacional a calcula com base no município + código do serviço.
     E("tribISSQN", "1", tribMun)
-    E("pAliq", f"{float(empresa.get('aliquota_iss', 2.0)):.4f}", tribMun)
-    E("tpRetISSQN", "1", tribMun)
+    E("tpRetISSQN", "1", tribMun)  # 1=Não retido
 
     xml_str = etree.tostring(root, xml_declaration=True, encoding="UTF-8", pretty_print=False).decode("utf-8")
     return xml_str, dps_id
