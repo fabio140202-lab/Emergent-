@@ -284,6 +284,19 @@ def build_dps_xml(empresa: Dict, nota: Dict, tp_amb: int = 2) -> Tuple[str, str]
     E("tribISSQN", "1", tribMun)
     E("tpRetISSQN", "1", tribMun)  # 1=Não retido
 
+    # Tributação Federal (PIS/COFINS) — obrigatório na sequência de <trib>
+    tribFed = etree.SubElement(tributacao, f"{{{ns}}}tribFed")
+    piscofins = etree.SubElement(tribFed, f"{{{ns}}}piscofins")
+    # CST PIS/COFINS: 49 = "Outras Operações de Saída" (usual p/ Simples Nacional
+    # onde PIS/COFINS já são recolhidos via DAS-SN).
+    cst_pc = "49" if is_simples else "01"
+    E("CST", cst_pc, piscofins)
+
+    # Totais de Tributos (Lei 12.741/12) — obrigatório
+    totTrib = etree.SubElement(tributacao, f"{{{ns}}}totTrib")
+    # indTotTrib=0: emissor optou por não informar valor aproximado dos tributos
+    E("indTotTrib", "0", totTrib)
+
     xml_str = etree.tostring(root, xml_declaration=True, encoding="UTF-8", pretty_print=False).decode("utf-8")
     return xml_str, dps_id
 
