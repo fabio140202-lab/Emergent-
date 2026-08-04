@@ -221,14 +221,15 @@ def build_dps_xml(empresa: Dict, nota: Dict, tp_amb: int = 2) -> Tuple[str, str]
     # Prestador
     prest = etree.SubElement(inf, f"{{{ns}}}prest")
     E("CNPJ", cnpj, prest)
-    # IM (Inscrição Municipal): só informar se o município emissor tiver
-    # informações complementares registradas no CNC NFS-e. Enviar IM em
-    # municípios que não usam CNC gera erro E0120. Por padrão, NÃO enviamos.
-    # Para forçar envio, defina empresa.enviar_im=True.
-    if empresa.get("enviar_im"):
-        im = empresa.get("inscricao_municipal", "")
-        if im:
-            E("IM", im, prest)
+    # IM (Inscrição Municipal): a maioria dos municípios em PRODUÇÃO exige o IM
+    # (erro E0116 se ausente). A HOMOLOGAÇÃO pode não ter cadastro complementar
+    # no CNC NFS-e e rejeita com E0120 se o IM for informado. Regra padrão:
+    # - Enviar IM se a empresa tiver um cadastrado.
+    # - Para forçar omissão (útil em homologação p/ certos municípios),
+    #   defina empresa.omitir_im=True.
+    im = (empresa.get("inscricao_municipal") or "").strip()
+    if im and not empresa.get("omitir_im"):
+        E("IM", im, prest)
     # xNome / end: quando o emitente da DPS é o próprio prestador (tpEmit=1),
     # o SEFIN Nacional resolve nome e endereço a partir do cadastro do CNPJ.
     # Enviar esses campos causa rejeição E0121 / E0122. Por padrão omitimos.
