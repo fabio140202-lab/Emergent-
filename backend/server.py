@@ -216,6 +216,16 @@ async def criar_lote(payload: CriarLoteRequest, user_id: str = Depends(get_curre
             descricao=n.descricao,
             data_competencia=n.data_competencia,
             referencia_shopee=n.referencia_shopee,
+            # Endereço do tomador (Nova Nota já envia esses campos preenchidos
+            # via consulta CNPJ; no upload em lote virão vazios até o usuário
+            # preencher manualmente ou usar o botão "Preencher tomador").
+            tomador_codigo_municipio=n.tomador_codigo_municipio,
+            tomador_cep=n.tomador_cep,
+            tomador_logradouro=n.tomador_logradouro,
+            tomador_numero=n.tomador_numero,
+            tomador_complemento=n.tomador_complemento,
+            tomador_bairro=n.tomador_bairro,
+            tomador_uf=n.tomador_uf,
             status="PENDENTE",
         )
         docs.append(nota.model_dump())
