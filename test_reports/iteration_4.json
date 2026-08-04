@@ -1,0 +1,32 @@
+{
+  "summary": "Iteration 4 — Emissão individual (/nova-nota), NBS 2.0 oficial (1237 códigos MDIC) e MunicipioCombobox (autocomplete IBGE). Backend: 11/11 pytest passed em /app/backend/tests/test_iteration4.py. NBS oficial carregada corretamente do CSV (busca por 'intermedia' inclui 1.0201.00.00 e 1.02; 'juridic' retorna 1.1301.x; 'consultoria' retorna múltiplos; 'servi' retorna 20 hits — limite). /municipios: SP+'sao pau' retorna 'São Paulo' código 3550308; RJ+'niter' retorna Niterói; SP vazio retorna 20; SP+codigo=3550308 retorna item único; sem token 401. Frontend: login demo OK, nav-nova-nota presente, /nova-nota renderiza com alert amarelo ('Cadastre a empresa em Configurações antes de emitir'), botão emitir disabled sem certificado, todos os campos (n-tomador-nome/doc, n-descricao, n-valor, n-data, n-ref) funcionais, total BRL em tempo real (digitando '150,90' -> 'R$ 150,90'). Empresa: MunicipioCombobox funcional — selecionar UF=SP e digitar 'campin' abre dropdown com Campinas; clique preencher código IBGE 3509502 corretamente. CodeCombobox NBS/LC116 (e-nbs, e-lc116) presentes. Layout Swiss/Brutalist consistente.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/municipios (sem uf)", "issue": "Spec pediu retornar [] com 200, mas endpoint declara uf como parâmetro obrigatório -> retorna 422. Comportamento seguro/OK do FastAPI, mas divergente da spec do task. Fix opcional: uf: str = '' e retornar [] cedo."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_iteration4.py", "/app/test_reports/pytest/iter4.xml"],
+  "action_items": [
+    "Opcional: Ajustar /api/municipios para aceitar uf ausente e retornar [] (spec) em vez de 422.",
+    "Observação sobre NBS: a lista oficial NBSa 2.0 não contém a palavra 'advocacia' — usa 'jurídicos'. O usuário/spec pediu teste com 'advocacia' que retorna vazio (comportamento correto da base oficial). Não é bug; considere mencionar 'Digite jurídicos, consultoria...' no placeholder do CodeCombobox NBS."
+  ],
+  "critical_code_review_comments": [
+    "NovaNota.jsx: o alerta usa `!empresa ? 'Cadastre a empresa' : 'Envie o certificado A1'` mas GET /empresa pode retornar 404/erro, mantendo empresa=null; texto poderia distinguir 'ainda carregando' vs 'sem empresa'.",
+    "MunicipioCombobox.jsx: o debounce de 200ms está OK, mas quando UF muda o campo `q` do input não é limpo (o useEffect só limpa `items`). Se o usuário digitou 'sao' em SP e trocar para RJ, o input mantém 'sao' visualmente. Considerar setQ('') no onUfChange.",
+    "server.py /municipios: uf é obrigatório (422 sem uf) — considerar aceitar vazio e retornar [] para bater com a spec dos testes.",
+    "codes_data.py: _NBS_LEGACY_UNUSED mantido no arquivo aumenta ruído; pode ser removido ou movido para arquivo de arquivo (tests/fixtures)."
+  ],
+  "updated_files": ["/app/backend/tests/test_iteration4.py"],
+  "success_rate": {"backend": "100% (11/11)", "frontend": "100%"},
+  "test_credentials": "demo@shopeenfse.com / Demo@2026 (usada com sucesso).",
+  "seed_data_creation": "Nenhuma nova; usou empresa demo existente.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Testes iteration_4 cobrem /codigos/nbs (base oficial CSV) e /municipios (IBGE cache). Frontend flow /nova-nota + MunicipioCombobox + CodeCombobox validados no URL público. Endpoint /municipios sem UF retorna 422 (não [] como a spec pedia) — trivial de mudar se necessário."
+}

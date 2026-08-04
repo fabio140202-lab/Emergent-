@@ -470,6 +470,9 @@ async def buscar_lc116(q: str = "", user_id: str = Depends(get_current_user_id))
 @api.get("/municipios")
 async def listar_municipios(uf: str, q: str = "", codigo: str = "", user_id: str = Depends(get_current_user_id)):
     """Autocomplete de municípios via IBGE. Cachea a lista completa por UF."""
+    import unicodedata
+    def _strip_accents(s: str) -> str:
+        return "".join(c for c in unicodedata.normalize("NFD", s) if unicodedata.category(c) != "Mn").lower()
     uf = (uf or "").upper().strip()
     if not uf:
         return []
@@ -486,10 +489,10 @@ async def listar_municipios(uf: str, q: str = "", codigo: str = "", user_id: str
     items = _MUN_LIST_CACHE[uf]
     if codigo:
         return [m for m in items if m["codigo"] == codigo]
-    ql = (q or "").strip().lower()
+    ql = _strip_accents(q or "").strip()
     if not ql:
         return items[:20]
-    hits = [m for m in items if ql in m["nome"].lower()]
+    hits = [m for m in items if ql in _strip_accents(m["nome"])]
     return hits[:30]
 
 

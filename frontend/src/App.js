@@ -30,6 +30,7 @@ function App() {
               }
             >
               <Route path="/dashboard" element={<Dashboard />} />
+              <Route path="/nova-nota" element={<NovaNota />} />
               <Route path="/upload" element={<UploadLote />} />
               <Route path="/lotes" element={<Lotes />} />
               <Route path="/lotes/:id" element={<LoteDetalhe />} />
@@ -41,10 +42,6 @@ function App() {
       </AuthProvider>
     </div>
   );
-}
-
-export default App;
-
 }
 
 export default App;

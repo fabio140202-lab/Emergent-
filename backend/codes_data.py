@@ -1,6 +1,37 @@
 """Tabelas de códigos NBS (Nomenclatura Brasileira de Serviços) e LC 116/2003.
-Inclui os códigos mais utilizados por marketplaces e serviços digitais.
-Fonte: Anexos oficiais do RFB / gov.br/nfse."""
+
+NBS: carregada do arquivo oficial MDIC (NBSa 2.0) — /app/backend/nbs_official.csv
+LC 116: lista curada dos códigos mais utilizados.
+"""
+import csv
+from pathlib import Path
+
+_HERE = Path(__file__).parent
+
+
+def _load_nbs():
+    csv_path = _HERE / "nbs_official.csv"
+    items = []
+    if not csv_path.exists():
+        return items
+    try:
+        with open(csv_path, "r", encoding="latin-1") as f:
+            reader = csv.reader(f, delimiter=";")
+            next(reader, None)  # header
+            for row in reader:
+                if len(row) < 2:
+                    continue
+                codigo = (row[0] or "").strip()
+                descricao = (row[1] or "").strip()
+                if not codigo or not descricao:
+                    continue
+                items.append((codigo, descricao))
+    except Exception:
+        pass
+    return items
+
+
+NBS = _load_nbs()
 
 LC116 = [
     ("01.01", "Análise e desenvolvimento de sistemas"),
@@ -29,7 +60,8 @@ LC116 = [
     ("21.01", "Serviços de registros públicos, cartorários e notariais"),
 ]
 
-NBS = [
+# NBS antigo (hardcoded) removido — agora carregado dinamicamente do CSV oficial via _load_nbs().
+_NBS_LEGACY_UNUSED = [
     ("1.0101.10.00", "Serviços de hospedagem de dados eletrônicos"),
     ("1.0102.10.00", "Serviços de processamento eletrônico de dados"),
     ("1.0201.10.00", "Serviços de intermediação de negócios em geral (marketplace)"),
@@ -54,12 +86,15 @@ NBS = [
 
 
 def search(items, q: str, limit: int = 20):
-    q = (q or "").strip().lower()
+    import unicodedata
+    def _strip(s):
+        return "".join(c for c in unicodedata.normalize("NFD", s) if unicodedata.category(c) != "Mn").lower()
+    q = _strip((q or "").strip())
     if not q:
         return [{"codigo": c, "descricao": d} for c, d in items[:limit]]
     hits = []
     for c, d in items:
-        if q in c.lower() or q in d.lower():
+        if q in _strip(c) or q in _strip(d):
             hits.append({"codigo": c, "descricao": d})
         if len(hits) >= limit:
             break
