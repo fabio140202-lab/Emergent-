@@ -1,0 +1,29 @@
+{
+  "summary": "First-finish smoke: backend auth, empresa, csv/preview, lotes guard, dashboard/stats and multi-tenant isolation OK. Frontend: login (wrong+correct), protected route redirect, sidebar navigation (dashboard/upload/lotes/empresa), alert-cert and logout all working.",
+  "tested_scope": ["backend", "frontend", "auth", "integration"],
+  "passed": [
+    "GET /api/ 200",
+    "POST /api/auth/login wrong=401, correct=200 with token+user",
+    "GET /api/auth/me requires bearer (401 without) and 200 with token",
+    "POST /api/auth/register creates fresh user + token",
+    "POST /api/empresa duplicate returns 400 'Empresa já cadastrada'",
+    "POST /api/empresa/certificado with invalid pfx/senha returns 400",
+    "POST /api/csv/preview parses BR values '1.234,56' -> 1234.56 and dates DD/MM/YYYY -> YYYY-MM-DD; total, valor_total, linhas OK",
+    "POST /api/lotes without cert returns 400 'Envie o certificado A1 antes de emitir' (must include empresa_id)",
+    "GET /api/lotes multi-tenant isolation: freshly registered user sees []",
+    "GET /api/dashboard/stats returns total_lotes/total_notas/autorizadas/erros/valor_autorizado/ultimos_lotes",
+    "Frontend /login form loads; wrong login shows error toast; correct login navigates to /dashboard",
+    "Protected /dashboard redirects to /login when unauth",
+    "Dashboard shows alert-cert (no certificate uploaded)",
+    "Sidebar nav-upload, nav-lotes, nav-empresa all functional with expected testids present",
+    "Logout clears token and returns to /login"
+  ],
+  "failed": [],
+  "action_items": [
+    "Minor: POST /api/lotes requires empresa_id in body (Pydantic 422 when missing). Frontend already sends it, but consider inferring from user_id server-side to make API more forgiving."
+  ],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "retest_needed": false,
+  "full_testing_deferred": true,
+  "notes": "Real NFS-e submission not tested (requires ICP-Brasil cert), per instructions."
+}

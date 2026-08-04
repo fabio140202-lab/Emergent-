@@ -1,74 +1,393 @@
-from fastapi import FastAPI, APIRouter
+import os
+import base64
+import logging
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import List, Optional
+
+from fastapi import FastAPI, APIRouter, Depends, HTTPException, UploadFile, File, Form
+from fastapi.responses import Response
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
-import os
-import logging
-from pathlib import Path
-from pydantic import BaseModel, Field, ConfigDict
-from typing import List
-import uuid
-from datetime import datetime, timezone
-
+from pydantic import BaseModel
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
 
-# MongoDB connection
+from models import (
+    UserCreate, UserLogin, UserPublic,
+    EmpresaCreate, EmpresaUpdate, Empresa,
+    Lote, Nota, CriarLoteRequest, NotaCreatePreview,
+)
+from auth_utils import hash_password, verify_password, create_token, get_current_user_id
+from nfse_service import (
+    parse_shopee_csv, build_dps_xml, sign_dps_xml, enviar_dps,
+    load_pfx, cert_info,
+)
+
 mongo_url = os.environ['MONGO_URL']
 client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ['DB_NAME']]
 
-# Create the main app without a prefix
-app = FastAPI()
+app = FastAPI(title="Emissor NFS-e Nacional - Shopee")
+api = APIRouter(prefix="/api")
 
-# Create a router with the /api prefix
-api_router = APIRouter(prefix="/api")
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger("nfse")
 
 
-# Define Models
-class StatusCheck(BaseModel):
-    model_config = ConfigDict(extra="ignore")  # Ignore MongoDB's _id field
-    
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    client_name: str
-    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
 
-class StatusCheckCreate(BaseModel):
-    client_name: str
 
-# Add your routes to the router instead of directly to app
-@api_router.get("/")
+# ============================ AUTH ============================
+class TokenResponse(BaseModel):
+    token: str
+    user: UserPublic
+
+
+@api.get("/")
 async def root():
-    return {"message": "Hello World"}
+    return {"ok": True, "service": "Emissor NFS-e Nacional"}
 
-@api_router.post("/status", response_model=StatusCheck)
-async def create_status_check(input: StatusCheckCreate):
-    status_dict = input.model_dump()
-    status_obj = StatusCheck(**status_dict)
-    
-    # Convert to dict and serialize datetime to ISO string for MongoDB
-    doc = status_obj.model_dump()
-    doc['timestamp'] = doc['timestamp'].isoformat()
-    
-    _ = await db.status_checks.insert_one(doc)
-    return status_obj
 
-@api_router.get("/status", response_model=List[StatusCheck])
-async def get_status_checks():
-    # Exclude MongoDB's _id field from the query results
-    status_checks = await db.status_checks.find({}, {"_id": 0}).to_list(1000)
-    
-    # Convert ISO string timestamps back to datetime objects
-    for check in status_checks:
-        if isinstance(check['timestamp'], str):
-            check['timestamp'] = datetime.fromisoformat(check['timestamp'])
-    
-    return status_checks
+@api.post("/auth/register", response_model=TokenResponse)
+async def register(payload: UserCreate):
+    existing = await db.users.find_one({"email": payload.email})
+    if existing:
+        raise HTTPException(400, "E-mail já cadastrado")
+    import uuid
+    uid = str(uuid.uuid4())
+    doc = {
+        "id": uid,
+        "nome": payload.nome,
+        "email": payload.email,
+        "senha_hash": hash_password(payload.senha),
+        "empresa_id": None,
+        "criado_em": _now(),
+    }
+    await db.users.insert_one(doc)
+    return TokenResponse(
+        token=create_token(uid),
+        user=UserPublic(id=uid, nome=payload.nome, email=payload.email, empresa_id=None),
+    )
 
-# Include the router in the main app
-app.include_router(api_router)
 
+@api.post("/auth/login", response_model=TokenResponse)
+async def login(payload: UserLogin):
+    u = await db.users.find_one({"email": payload.email}, {"_id": 0})
+    if not u or not verify_password(payload.senha, u["senha_hash"]):
+        raise HTTPException(401, "E-mail ou senha inválidos")
+    return TokenResponse(
+        token=create_token(u["id"]),
+        user=UserPublic(id=u["id"], nome=u["nome"], email=u["email"], empresa_id=u.get("empresa_id")),
+    )
+
+
+@api.get("/auth/me", response_model=UserPublic)
+async def me(user_id: str = Depends(get_current_user_id)):
+    u = await db.users.find_one({"id": user_id}, {"_id": 0})
+    if not u:
+        raise HTTPException(404, "Usuário não encontrado")
+    return UserPublic(id=u["id"], nome=u["nome"], email=u["email"], empresa_id=u.get("empresa_id"))
+
+
+# ============================ EMPRESA ============================
+@api.get("/empresa")
+async def get_empresa(user_id: str = Depends(get_current_user_id)):
+    e = await db.empresas.find_one({"user_id": user_id}, {"_id": 0, "certificado_pfx_b64": 0, "certificado_senha": 0})
+    return e
+
+
+@api.post("/empresa")
+async def create_or_update_empresa(payload: EmpresaCreate, user_id: str = Depends(get_current_user_id)):
+    existing = await db.empresas.find_one({"user_id": user_id})
+    if existing:
+        raise HTTPException(400, "Empresa já cadastrada. Use PUT /empresa para atualizar.")
+    empresa = Empresa(user_id=user_id, **payload.model_dump())
+    await db.empresas.insert_one(empresa.model_dump())
+    await db.users.update_one({"id": user_id}, {"$set": {"empresa_id": empresa.id}})
+    return {k: v for k, v in empresa.model_dump().items() if k != "certificado_pfx_b64"}
+
+
+@api.put("/empresa")
+async def update_empresa(payload: EmpresaUpdate, user_id: str = Depends(get_current_user_id)):
+    existing = await db.empresas.find_one({"user_id": user_id})
+    if not existing:
+        raise HTTPException(404, "Empresa não cadastrada")
+    updates = {k: v for k, v in payload.model_dump().items() if v is not None}
+    if updates:
+        await db.empresas.update_one({"id": existing["id"]}, {"$set": updates})
+    e = await db.empresas.find_one({"id": existing["id"]}, {"_id": 0, "certificado_pfx_b64": 0, "certificado_senha": 0})
+    return e
+
+
+@api.post("/empresa/certificado")
+async def upload_certificado(
+    arquivo: UploadFile = File(...),
+    senha: str = Form(...),
+    user_id: str = Depends(get_current_user_id),
+):
+    empresa = await db.empresas.find_one({"user_id": user_id})
+    if not empresa:
+        raise HTTPException(400, "Cadastre os dados da empresa antes do certificado")
+    pfx_bytes = await arquivo.read()
+    try:
+        key, cert, _ = load_pfx(pfx_bytes, senha)
+        info = cert_info(cert)
+    except Exception as e:
+        raise HTTPException(400, f"Certificado inválido ou senha incorreta: {e}")
+
+    await db.empresas.update_one({"id": empresa["id"]}, {"$set": {
+        "certificado_pfx_b64": base64.b64encode(pfx_bytes).decode("ascii"),
+        "certificado_senha": senha,  # em produção: criptografar/kms
+        "certificado_uploaded": True,
+        "certificado_validade": info["not_valid_after"],
+        "certificado_subject": info["subject"],
+    }})
+    return {"ok": True, "validade": info["not_valid_after"], "titular": info["subject"]}
+
+
+# ============================ CSV PREVIEW ============================
+@api.post("/csv/preview")
+async def csv_preview(
+    arquivo: UploadFile = File(...),
+    user_id: str = Depends(get_current_user_id),
+):
+    content = await arquivo.read()
+    try:
+        rows, warnings = parse_shopee_csv(content, arquivo.filename or "")
+    except Exception as e:
+        raise HTTPException(400, f"Falha ao ler arquivo: {e}")
+    total_valor = sum(r["valor_servico"] for r in rows)
+    return {
+        "nome_arquivo": arquivo.filename,
+        "total": len(rows),
+        "valor_total": round(total_valor, 2),
+        "avisos": warnings,
+        "linhas": rows[:500],  # preview limita a 500
+    }
+
+
+# ============================ LOTES ============================
+async def _load_empresa_full(user_id: str) -> dict:
+    e = await db.empresas.find_one({"user_id": user_id}, {"_id": 0})
+    if not e:
+        raise HTTPException(400, "Cadastre a empresa antes de emitir")
+    return e
+
+
+@api.post("/lotes")
+async def criar_lote(payload: CriarLoteRequest, user_id: str = Depends(get_current_user_id)):
+    empresa = await _load_empresa_full(user_id)
+    if not empresa.get("certificado_uploaded"):
+        raise HTTPException(400, "Envie o certificado A1 antes de emitir")
+
+    if not payload.notas:
+        raise HTTPException(400, "Lote vazio")
+
+    lote = Lote(
+        empresa_id=empresa["id"],
+        user_id=user_id,
+        nome_arquivo=payload.nome_arquivo,
+        total_notas=len(payload.notas),
+        valor_total=round(sum(n.valor_servico for n in payload.notas), 2),
+        ambiente=empresa.get("ambiente", "HOMOLOGACAO"),
+        status="PROCESSANDO",
+    )
+    await db.lotes.insert_one(lote.model_dump())
+
+    # cria notas em PENDENTE, atribui números sequenciais
+    proximo = int(empresa.get("proximo_numero_dps", 1))
+    docs = []
+    for n in payload.notas:
+        nota = Nota(
+            lote_id=lote.id,
+            numero_dps=str(proximo),
+            serie_dps=empresa.get("serie_dps", "00001"),
+            tomador_nome=n.tomador_nome,
+            tomador_documento=n.tomador_documento,
+            valor_servico=n.valor_servico,
+            descricao=n.descricao,
+            data_competencia=n.data_competencia,
+            referencia_shopee=n.referencia_shopee,
+            status="PENDENTE",
+        )
+        docs.append(nota.model_dump())
+        proximo += 1
+    if docs:
+        await db.notas.insert_many(docs)
+    await db.empresas.update_one({"id": empresa["id"]}, {"$set": {"proximo_numero_dps": proximo}})
+
+    # processa em background sequencial (para envio real ao portal)
+    import asyncio
+    asyncio.create_task(_processar_lote(lote.id))
+
+    return {"lote_id": lote.id, "total": len(docs), "status": "PROCESSANDO"}
+
+
+async def _processar_lote(lote_id: str):
+    lote = await db.lotes.find_one({"id": lote_id}, {"_id": 0})
+    if not lote:
+        return
+    empresa = await db.empresas.find_one({"id": lote["empresa_id"]}, {"_id": 0})
+    pfx_b64 = empresa.get("certificado_pfx_b64")
+    senha = empresa.get("certificado_senha")
+    if not pfx_b64 or not senha:
+        await db.lotes.update_one({"id": lote_id}, {"$set": {"status": "ERRO", "atualizado_em": _now()}})
+        return
+    pfx_bytes = base64.b64decode(pfx_b64)
+    tp_amb = 1 if empresa.get("ambiente") == "PRODUCAO" else 2
+
+    autorizadas = 0
+    erros = 0
+    notas = await db.notas.find({"lote_id": lote_id}, {"_id": 0}).to_list(None)
+    for nota in notas:
+        try:
+            await db.notas.update_one({"id": nota["id"]}, {"$set": {"status": "PROCESSANDO", "atualizado_em": _now()}})
+            xml_str, dps_id = build_dps_xml(empresa, nota, tp_amb=tp_amb)
+            xml_assinado = sign_dps_xml(xml_str, pfx_bytes, senha)
+            resp = await enviar_dps(xml_assinado, empresa.get("ambiente", "HOMOLOGACAO"), pfx_bytes, senha)
+            if resp["ok"]:
+                data = resp.get("json") or {}
+                chave = data.get("chaveAcesso") or data.get("chave_acesso")
+                numero = data.get("nNFSe") or data.get("numero_nfse")
+                await db.notas.update_one({"id": nota["id"]}, {"$set": {
+                    "status": "AUTORIZADA",
+                    "xml_dps": xml_assinado,
+                    "xml_nfse": resp["body"],
+                    "chave_acesso": chave,
+                    "numero_nfse": numero,
+                    "atualizado_em": _now(),
+                }})
+                autorizadas += 1
+            else:
+                await db.notas.update_one({"id": nota["id"]}, {"$set": {
+                    "status": "ERRO",
+                    "xml_dps": xml_assinado,
+                    "mensagem_erro": f"HTTP {resp['status_code']}: {resp['body'][:2000]}",
+                    "atualizado_em": _now(),
+                }})
+                erros += 1
+        except Exception as e:
+            await db.notas.update_one({"id": nota["id"]}, {"$set": {
+                "status": "ERRO",
+                "mensagem_erro": str(e)[:2000],
+                "atualizado_em": _now(),
+            }})
+            erros += 1
+
+    status = "CONCLUIDO" if erros == 0 else ("PARCIAL" if autorizadas > 0 else "ERRO")
+    await db.lotes.update_one({"id": lote_id}, {"$set": {
+        "status": status,
+        "total_autorizadas": autorizadas,
+        "total_erros": erros,
+        "atualizado_em": _now(),
+    }})
+
+
+@api.get("/lotes")
+async def listar_lotes(user_id: str = Depends(get_current_user_id)):
+    lotes = await db.lotes.find({"user_id": user_id}, {"_id": 0}).sort("criado_em", -1).to_list(500)
+    return lotes
+
+
+@api.get("/lotes/{lote_id}")
+async def get_lote(lote_id: str, user_id: str = Depends(get_current_user_id)):
+    lote = await db.lotes.find_one({"id": lote_id, "user_id": user_id}, {"_id": 0})
+    if not lote:
+        raise HTTPException(404, "Lote não encontrado")
+    notas = await db.notas.find({"lote_id": lote_id}, {"_id": 0, "xml_dps": 0, "xml_nfse": 0}).to_list(5000)
+    return {"lote": lote, "notas": notas}
+
+
+@api.post("/notas/{nota_id}/reemitir")
+async def reemitir_nota(nota_id: str, user_id: str = Depends(get_current_user_id)):
+    nota = await db.notas.find_one({"id": nota_id}, {"_id": 0})
+    if not nota:
+        raise HTTPException(404, "Nota não encontrada")
+    lote = await db.lotes.find_one({"id": nota["lote_id"], "user_id": user_id}, {"_id": 0})
+    if not lote:
+        raise HTTPException(404, "Lote não pertence ao usuário")
+    empresa = await db.empresas.find_one({"id": lote["empresa_id"]}, {"_id": 0})
+    if not empresa or not empresa.get("certificado_pfx_b64"):
+        raise HTTPException(400, "Certificado ausente")
+    pfx_bytes = base64.b64decode(empresa["certificado_pfx_b64"])
+    tp_amb = 1 if empresa.get("ambiente") == "PRODUCAO" else 2
+    try:
+        await db.notas.update_one({"id": nota_id}, {"$set": {"status": "PROCESSANDO", "mensagem_erro": None, "atualizado_em": _now()}})
+        xml_str, _ = build_dps_xml(empresa, nota, tp_amb=tp_amb)
+        xml_assinado = sign_dps_xml(xml_str, pfx_bytes, empresa["certificado_senha"])
+        resp = await enviar_dps(xml_assinado, empresa.get("ambiente", "HOMOLOGACAO"), pfx_bytes, empresa["certificado_senha"])
+        if resp["ok"]:
+            data = resp.get("json") or {}
+            await db.notas.update_one({"id": nota_id}, {"$set": {
+                "status": "AUTORIZADA",
+                "xml_dps": xml_assinado,
+                "xml_nfse": resp["body"],
+                "chave_acesso": data.get("chaveAcesso"),
+                "numero_nfse": data.get("nNFSe"),
+                "mensagem_erro": None,
+                "atualizado_em": _now(),
+            }})
+            return {"status": "AUTORIZADA"}
+        else:
+            msg = f"HTTP {resp['status_code']}: {resp['body'][:2000]}"
+            await db.notas.update_one({"id": nota_id}, {"$set": {"status": "ERRO", "xml_dps": xml_assinado, "mensagem_erro": msg, "atualizado_em": _now()}})
+            return {"status": "ERRO", "mensagem": msg}
+    except Exception as e:
+        await db.notas.update_one({"id": nota_id}, {"$set": {"status": "ERRO", "mensagem_erro": str(e)[:2000], "atualizado_em": _now()}})
+        raise HTTPException(500, str(e))
+
+
+@api.get("/notas/{nota_id}/xml")
+async def download_xml_nota(nota_id: str, tipo: str = "dps", user_id: str = Depends(get_current_user_id)):
+    nota = await db.notas.find_one({"id": nota_id}, {"_id": 0})
+    if not nota:
+        raise HTTPException(404, "Nota não encontrada")
+    lote = await db.lotes.find_one({"id": nota["lote_id"], "user_id": user_id})
+    if not lote:
+        raise HTTPException(403, "Acesso negado")
+    xml = nota.get("xml_nfse") if tipo == "nfse" else nota.get("xml_dps")
+    if not xml:
+        raise HTTPException(404, f"XML {tipo} indisponível")
+    filename = f"{tipo}-{nota.get('numero_dps', nota_id)}.xml"
+    return Response(content=xml, media_type="application/xml",
+                    headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+
+
+@api.get("/dashboard/stats")
+async def dashboard_stats(user_id: str = Depends(get_current_user_id)):
+    lotes = await db.lotes.find({"user_id": user_id}, {"_id": 0}).to_list(None)
+    lote_ids = [l["id"] for l in lotes]
+    total_notas = 0
+    autorizadas = 0
+    erros = 0
+    valor_autorizado = 0.0
+    if lote_ids:
+        agg = await db.notas.aggregate([
+            {"$match": {"lote_id": {"$in": lote_ids}}},
+            {"$group": {"_id": "$status", "count": {"$sum": 1}, "valor": {"$sum": "$valor_servico"}}},
+        ]).to_list(None)
+        for a in agg:
+            total_notas += a["count"]
+            if a["_id"] == "AUTORIZADA":
+                autorizadas = a["count"]
+                valor_autorizado = round(a["valor"], 2)
+            elif a["_id"] == "ERRO":
+                erros = a["count"]
+    return {
+        "total_lotes": len(lotes),
+        "total_notas": total_notas,
+        "autorizadas": autorizadas,
+        "erros": erros,
+        "valor_autorizado": valor_autorizado,
+        "ultimos_lotes": lotes[:5] if lotes else [],
+    }
+
+
+app.include_router(api)
 app.add_middleware(
     CORSMiddleware,
     allow_credentials=True,
@@ -77,13 +396,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Configure logging
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-)
-logger = logging.getLogger(__name__)
 
 @app.on_event("shutdown")
-async def shutdown_db_client():
+async def _shutdown():
     client.close()
