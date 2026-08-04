@@ -260,7 +260,7 @@ async def _processar_lote(lote_id: str):
                 await db.notas.update_one({"id": nota["id"]}, {"$set": {
                     "status": "AUTORIZADA",
                     "xml_dps": xml_assinado,
-                    "xml_nfse": resp["body"],
+                    "xml_nfse": resp.get("nfse_xml") or resp["body"],
                     "chave_acesso": chave,
                     "numero_nfse": numero,
                     "atualizado_em": _now(),
@@ -329,7 +329,7 @@ async def reemitir_nota(nota_id: str, user_id: str = Depends(get_current_user_id
             await db.notas.update_one({"id": nota_id}, {"$set": {
                 "status": "AUTORIZADA",
                 "xml_dps": xml_assinado,
-                "xml_nfse": resp["body"],
+                "xml_nfse": resp.get("nfse_xml") or resp["body"],
                 "chave_acesso": data.get("chaveAcesso"),
                 "numero_nfse": data.get("nNFSe"),
                 "mensagem_erro": None,

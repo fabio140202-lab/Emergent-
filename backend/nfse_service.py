@@ -6,6 +6,7 @@ com certificado A1 (ICP-Brasil / XMLDSig) e envia para a API oficial.
 import io
 import os
 import re
+import gzip
 import hashlib
 import base64
 from datetime import datetime, timezone
@@ -255,7 +256,16 @@ def sign_dps_xml(xml_str: str, pfx_bytes: bytes, password: str) -> str:
 # Envio para o Portal Nacional NFS-e
 # ---------------------------------------------------------------------------
 async def enviar_dps(xml_assinado: str, ambiente: str, pfx_bytes: bytes, password: str) -> Dict:
-    """POST /nfse — envia a DPS assinada. Autenticação mTLS via certificado A1."""
+    """POST /nfse — envia a DPS assinada. Autenticação mTLS via certificado A1.
+
+    Conforme Manual do Contribuinte / Guia de Utilização da API do SEFIN Nacional
+    (Padrão Nacional NFS-e — gov.br/nfse), o corpo da requisição deve ser um JSON
+    contendo o XML da DPS assinado, compactado em GZip e codificado em Base64:
+
+        POST /nfse
+        Content-Type: application/json
+        { "dpsXmlGZipB64": "<base64(gzip(xml_assinado))>" }
+    """
     base = API_PROD if ambiente == "PRODUCAO" else API_HOMOLOG
     url = f"{base}/nfse"
 
@@ -273,18 +283,40 @@ async def enviar_dps(xml_assinado: str, ambiente: str, pfx_bytes: bytes, passwor
         pem_path = f.name
 
     try:
+        # Compactar XML da DPS em GZip e codificar em Base64
+        xml_bytes = xml_assinado.encode("utf-8")
+        gz_bytes = gzip.compress(xml_bytes)
+        dps_b64 = base64.b64encode(gz_bytes).decode("ascii")
+        payload = {"dpsXmlGZipB64": dps_b64}
+
         async with httpx.AsyncClient(cert=pem_path, timeout=30.0, verify=True) as client:
-            resp = await client.post(url, content=xml_assinado.encode("utf-8"),
-                                     headers={"Content-Type": "application/xml"})
+            resp = await client.post(
+                url,
+                json=payload,
+                headers={
+                    "Content-Type": "application/json",
+                    "Accept": "application/json",
+                },
+            )
             body = resp.text
             try:
                 data = resp.json() if "json" in resp.headers.get("content-type", "") else None
             except Exception:
                 data = None
+
+            # Se o retorno vier com nfseXmlGZipB64, tenta decodificar para leitura
+            nfse_xml = None
+            if isinstance(data, dict) and data.get("nfseXmlGZipB64"):
+                try:
+                    nfse_xml = gzip.decompress(base64.b64decode(data["nfseXmlGZipB64"])).decode("utf-8")
+                except Exception:
+                    nfse_xml = None
+
             return {
                 "status_code": resp.status_code,
                 "body": body,
                 "json": data,
+                "nfse_xml": nfse_xml,
                 "ok": 200 <= resp.status_code < 300,
             }
     finally:
