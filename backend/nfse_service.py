@@ -229,16 +229,20 @@ def build_dps_xml(empresa: Dict, nota: Dict, tp_amb: int = 2) -> Tuple[str, str]
         im = empresa.get("inscricao_municipal", "")
         if im:
             E("IM", im, prest)
-    E("xNome", (empresa.get("razao_social") or empresa.get("nome_fantasia") or "Prestador")[:300], prest)
-
-    # Endereço nacional do prestador (obrigatório)
-    end = etree.SubElement(prest, f"{{{ns}}}end")
-    endNac = etree.SubElement(end, f"{{{ns}}}endNac")
-    E("cMun", cod_municipio, endNac)
-    E("CEP", _only_digits(empresa.get("endereco_cep", "")).zfill(8), endNac)
-    E("xLgr", (empresa.get("endereco_logradouro") or "SEM ENDERECO")[:255], end)
-    E("nro", (empresa.get("endereco_numero") or "S/N")[:60], end)
-    E("xBairro", (empresa.get("endereco_bairro") or "CENTRO")[:60], end)
+    # xNome / end: quando o emitente da DPS é o próprio prestador (tpEmit=1),
+    # o SEFIN Nacional resolve nome e endereço a partir do cadastro do CNPJ.
+    # Enviar esses campos causa rejeição E0121 / E0122. Por padrão omitimos.
+    # Para forçar (ex.: emissão por tomador/intermediário), defina
+    # empresa.enviar_dados_prestador=True.
+    if empresa.get("enviar_dados_prestador"):
+        E("xNome", (empresa.get("razao_social") or empresa.get("nome_fantasia") or "Prestador")[:300], prest)
+        end = etree.SubElement(prest, f"{{{ns}}}end")
+        endNac = etree.SubElement(end, f"{{{ns}}}endNac")
+        E("cMun", cod_municipio, endNac)
+        E("CEP", _only_digits(empresa.get("endereco_cep", "")).zfill(8), endNac)
+        E("xLgr", (empresa.get("endereco_logradouro") or "SEM ENDERECO")[:255], end)
+        E("nro", (empresa.get("endereco_numero") or "S/N")[:60], end)
+        E("xBairro", (empresa.get("endereco_bairro") or "CENTRO")[:60], end)
 
     # Regime de tributação do prestador
     regime = (empresa.get("regime_tributario") or "").upper()
