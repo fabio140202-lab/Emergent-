@@ -13,9 +13,11 @@ export default function MunicipioCombobox({ label, value, uf, onChange, onUfChan
   const [selectedName, setSelectedName] = useState("");
   const ref = useRef(null);
 
-  // Ao mudar UF, limpa
+  // Ao mudar UF, limpa input e items
   useEffect(() => {
     setItems([]);
+    setQ("");
+    setSelectedName("");
   }, [uf]);
 
   // Se receber value (código) mas não temos nome, busca

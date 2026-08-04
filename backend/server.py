@@ -468,7 +468,7 @@ async def buscar_lc116(q: str = "", user_id: str = Depends(get_current_user_id))
 
 
 @api.get("/municipios")
-async def listar_municipios(uf: str, q: str = "", codigo: str = "", user_id: str = Depends(get_current_user_id)):
+async def listar_municipios(uf: str = "", q: str = "", codigo: str = "", user_id: str = Depends(get_current_user_id)):
     """Autocomplete de municípios via IBGE. Cachea a lista completa por UF."""
     import unicodedata
     def _strip_accents(s: str) -> str:
