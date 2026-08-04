@@ -1,0 +1,107 @@
+{
+  "project_name": "Shopee NFS-e Bulk Issuer",
+  "app_type": "saas_app",
+  "design_archetype": "ARCHETYPE 4: SWISS & HIGH-CONTRAST (Authority, Clarity, Truth)",
+  "language": "pt-BR",
+  "typography": {
+    "strategy": "Swiss Brutalist Tech - High legibility for data, modern edge for headers.",
+    "fonts": {
+      "headings": "Outfit",
+      "body": "IBM Plex Sans",
+      "monospace": "IBM Plex Mono",
+      "banned_fonts": ["Inter", "Roboto", "Open Sans", "Space Grotesk", "Lato"]
+    },
+    "hierarchy": {
+      "h1": "text-4xl sm:text-5xl font-medium tracking-tighter leading-tight",
+      "h2": "text-2xl sm:text-3xl font-medium tracking-tight",
+      "h3": "text-xl font-medium",
+      "body": "text-sm sm:text-base leading-relaxed",
+      "data_table": "text-sm font-mono tracking-tight",
+      "labels": "text-xs font-bold uppercase tracking-[0.2em] text-slate-500"
+    }
+  },
+  "colors": {
+    "theme_strategy": "Light mode default for maximum document clarity. High contrast with zero gradients.",
+    "banned_colors": ["#1B93A4", "teal green", "teal blue", "#7351B7"],
+    "palette": {
+      "background": "#F9F9FA",
+      "surface": "#FFFFFF",
+      "text_primary": "#0A0A0A",
+      "text_secondary": "#52525B",
+      "border": "#E5E5E5",
+      "primary_action": "#002FA7",
+      "primary_hover": "#00247D",
+      "error_signal": "#E60000",
+      "error_bg": "#FEF2F2",
+      "success_signal": "#008A00",
+      "success_bg": "#F0FDF4",
+      "warning_signal": "#FFB800"
+    }
+  },
+  "visual_enhancers": {
+    "surfaces": "Grid Borders (The 'Technical' Look). Expose the skeleton. Container uses border-collapse style.",
+    "borders": "1px solid border-border. No soft shadows. Use sharp inner contrasts.",
+    "radii": "rounded-none or rounded-sm (2px/4px). Do not use pill shapes for standard cards, only for badges.",
+    "shadows": "Minimal. Use 1px bottom border or very harsh drop-shadow-[4px_4px_0_rgba(0,0,0,1)] for main CTAs to stand out.",
+    "glassmorphism": "Used ONLY for sticky headers. bg-white/80 backdrop-blur-xl border-b border-border. NO PURE TRANSPARENCY."
+  },
+  "layouts": {
+    "strategy": "Progressive disclosure. F-pattern scanning. Top-left hero metric.",
+    "navigation": "Sidebar for tenant navigation (Dashboard, Lotes, Configurações). Top bar for Account Scope and global actions.",
+    "spacing": "Generous Spacing (p-8 to p-12) for page wrappers. High Density (p-3 to p-4) for data tables and CSV mappers.",
+    "alignment": "Left-align all data except numeric/currency values which must be right-aligned for visual summation."
+  },
+  "grids": {
+    "dashboard_stats": "MODE B (High Density): grid-cols-1 md:grid-cols-4 gap-4. 1px borders.",
+    "csv_mapping": "grid-cols-2 gap-8 items-start. Left side CSV, Right side System fields.",
+    "batch_details": "grid-cols-12 gap-0 border-collapse. Full width data rows."
+  },
+  "components": {
+    "strategy": "Use Shadcn UI for interactive logic, heavily customized for the Swiss Brutalist look.",
+    "csv_upload": "Massive drag & drop zone. border-2 border-dashed border-primary/40 hover:border-primary transition-colors. Centered icon (Upload) and bold instructions.",
+    "data_tables": "Dense rows. hover:bg-slate-50 transition-colors. Right-align values. Actions on extreme right. Always include column headers.",
+    "badges": "Status indicators are critical. Autorizada (Success), Pendente/Processando (Warning), Erro (Signal Red). Use bold text and pale backgrounds.",
+    "forms": "Inputs must have sharp borders (border-slate-300 focus:border-primary focus:ring-1 focus:ring-primary). Required fields clearly marked."
+  },
+  "motion": {
+    "strategy": "Minimalist. Focus on feedback, not decoration.",
+    "interactions": "Hover states on all rows and buttons. -translate-y-[1px] on primary CTAs with shadow increase.",
+    "transitions": "Use specific properties: transition-colors duration-200, transition-transform duration-200. NO transition-all."
+  },
+  "accessibility": {
+    "contrast": "Ensure APCA standards. White text on Primary Action Blue. Dark gray text on background.",
+    "focus": "focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none.",
+    "testing": "All interactive and key informational elements MUST include a data-testid attribute in kebab-case."
+  },
+  "media": {
+    "icons": "Use @phosphor-icons/react. Sizing: 20px for inline, 48px for empty states. Weight: Regular or Duotone for active states.",
+    "empty_states": "No arbitrary illustrations. Use large Typography and Phosphor icons to indicate 'Nenhum lote enviado'."
+  },
+  "instructions_to_main_agent": {
+    "tech_stack": "React.js (use .jsx/.js extensions, NO .tsx), Tailwind CSS, Shadcn UI.",
+    "routing": "Implement client-side routing for /login, /dashboard, /upload, /lotes, /lotes/:id, /configuracoes.",
+    "auth": "Mock JWT authentication flow. Protect routes with a wrapper.",
+    "data_mocking": "Create robust mock data for CSV rows and API responses (NFS-e statuses, SEFAZ rejections).",
+    "language": "All UI text, placeholders, and error messages MUST be in Portuguese (Brasil)."
+  },
+  "GENERAL_UI_UX_DESIGN_GUIDELINES": [
+    "Design for trust: Avoid playful elements; this is a fiscal tool where accuracy is paramount.",
+    "Do not use complete transparent background in headers, overlays, or dropdowns. Always provide a solid or aggressively blurred background to prevent text collision.",
+    "Always use modern button styles (sharp edges for this Swiss theme) with clear active/hover interaction animations.",
+    "Never center-align the main app container. Maintain a left-aligned, structured reading flow.",
+    "Use layered design elements with clear z-index hierarchy, especially for mapping overlays and modal dialogs.",
+    "Every interaction needs micro-animations - hover states, active states. Static is dead.",
+    "Use 2-3x more spacing for structural layout wrappers, but keep data tables dense and scannable.",
+    "Prioritize using pre-existing components from src/components/ui. Customize their Tailwind classes in the component file."
+  ],
+  "UNIVERSAL_GUIDELINES_FOR_MAIN_AGENT": [
+    "You tend to converge toward generic, 'on distribution' outputs. Avoid the 'AI slop' aesthetic. Create a distinctive, highly functional Swiss Brutalist frontend.",
+    "DO NOT use dark colors as gradients. Use solid colors.",
+    "Create depth through 1px borders and stark contrast rather than soft blurry shadows.",
+    "You MUST NOT apply universal transition (transition: all). Always add transitions for specific properties.",
+    "You MUST NOT center align the app container (.App { text-align: center; }).",
+    "NEVER use AI assistant Emoji characters like 🤖🧠💭💡🔮🎯 for icons. Use Phosphor Icons.",
+    "Use sonner for toast notifications (located in /app/src/components/ui/sonner.js).",
+    "Include data-testid attributes on EVERYTHING interactive."
+  ]
+}
