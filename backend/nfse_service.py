@@ -163,8 +163,24 @@ def _only_digits(s: str) -> str:
     return re.sub(r"\D", "", s or "")
 
 
-def build_dps_id(cnpj_emissor: str, serie: str, numero: int) -> str:
-    return f"DPS{_only_digits(cnpj_emissor).zfill(14)}{serie.zfill(5)}{str(numero).zfill(15)}"
+def build_dps_id(cnpj_emissor: str, serie: str, numero: int,
+                 cod_municipio: str = "", tp_insc: str = "2") -> str:
+    """Monta o Id da DPS conforme padrão TSIdDPS do Sistema Nacional NFS-e.
+
+    Formato (45 caracteres):
+        "DPS" + código do município IBGE (7) + tpInsc (1) +
+        inscrição federal (14) + série DPS (5) + número DPS (15)
+
+    tpInsc: 1 = CPF, 2 = CNPJ (padrão para emissor pessoa jurídica).
+    """
+    return (
+        "DPS"
+        + _only_digits(cod_municipio).zfill(7)
+        + str(tp_insc)
+        + _only_digits(cnpj_emissor).zfill(14)
+        + str(serie).zfill(5)
+        + str(numero).zfill(15)
+    )
 
 
 def build_dps_xml(empresa: Dict, nota: Dict, tp_amb: int = 2) -> Tuple[str, str]:
@@ -173,7 +189,10 @@ def build_dps_xml(empresa: Dict, nota: Dict, tp_amb: int = 2) -> Tuple[str, str]
     cnpj = _only_digits(empresa["cnpj"]).zfill(14)
     serie = empresa.get("serie_dps", "00001")
     numero = int(nota["numero_dps"])
-    dps_id = build_dps_id(cnpj, serie, numero)
+    cod_municipio = _only_digits(empresa.get("codigo_municipio", "")).zfill(7)
+    # tpInsc: 1 = CPF, 2 = CNPJ. Detecta pelo tamanho do documento efetivo (14=CNPJ).
+    tp_insc = "2" if len(_only_digits(empresa["cnpj"])) == 14 else "1"
+    dps_id = build_dps_id(cnpj, serie, numero, cod_municipio=cod_municipio, tp_insc=tp_insc)
     dh_emi = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
     E = lambda tag, text=None, parent=None: _sub(parent, ns, tag, text)  # noqa
