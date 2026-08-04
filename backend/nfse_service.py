@@ -217,7 +217,14 @@ def build_dps_xml(empresa: Dict, nota: Dict, tp_amb: int = 2) -> Tuple[str, str]
     # Prestador
     prest = etree.SubElement(inf, f"{{{ns}}}prest")
     E("CNPJ", cnpj, prest)
-    E("IM", empresa.get("inscricao_municipal", ""), prest)
+    # IM (Inscrição Municipal): só informar se o município emissor tiver
+    # informações complementares registradas no CNC NFS-e. Enviar IM em
+    # municípios que não usam CNC gera erro E0120. Por padrão, NÃO enviamos.
+    # Para forçar envio, defina empresa.enviar_im=True.
+    if empresa.get("enviar_im"):
+        im = empresa.get("inscricao_municipal", "")
+        if im:
+            E("IM", im, prest)
     E("xNome", (empresa.get("razao_social") or empresa.get("nome_fantasia") or "Prestador")[:300], prest)
 
     # Endereço nacional do prestador (obrigatório)
