@@ -206,11 +206,11 @@ def build_dps_xml(empresa: Dict, nota: Dict, tp_amb: int = 2) -> Tuple[str, str]
 
     E = lambda tag, text=None, parent=None: _sub(parent, ns, tag, text)  # noqa
 
-    root = etree.Element(f"{{{ns}}}DPS", nsmap={None: ns}, attrib={"versao": "1.00"})
+    root = etree.Element(f"{{{ns}}}DPS", nsmap={None: ns}, attrib={"versao": "1.01"})
     inf = etree.SubElement(root, f"{{{ns}}}infDPS", Id=dps_id)
     E("tpAmb", str(tp_amb), inf)
     E("dhEmi", dh_emi, inf)
-    E("verAplic", "1.00", inf)
+    E("verAplic", "NFSeEmissorAPI_1.0", inf)
     E("serie", serie, inf)
     E("nDPS", str(numero), inf)
     E("dCompet", nota["data_competencia"], inf)
@@ -230,37 +230,34 @@ def build_dps_xml(empresa: Dict, nota: Dict, tp_amb: int = 2) -> Tuple[str, str]
     im = (empresa.get("inscricao_municipal") or "").strip()
     if im and not empresa.get("omitir_im"):
         E("IM", im, prest)
-    # xNome / end: quando o emitente da DPS é o próprio prestador (tpEmit=1),
-    # o SEFIN Nacional resolve nome e endereço a partir do cadastro do CNPJ.
-    # Enviar esses campos causa rejeição E0121 / E0122. Por padrão omitimos.
-    # Para forçar (ex.: emissão por tomador/intermediário), defina
-    # empresa.enviar_dados_prestador=True.
-    if empresa.get("enviar_dados_prestador"):
-        E("xNome", (empresa.get("razao_social") or empresa.get("nome_fantasia") or "Prestador")[:300], prest)
-        end = etree.SubElement(prest, f"{{{ns}}}end")
-        endNac = etree.SubElement(end, f"{{{ns}}}endNac")
-        E("cMun", cod_municipio, endNac)
-        E("CEP", _only_digits(empresa.get("endereco_cep", "")).zfill(8), endNac)
-        E("xLgr", (empresa.get("endereco_logradouro") or "SEM ENDERECO")[:255], end)
-        E("nro", (empresa.get("endereco_numero") or "S/N")[:60], end)
-        E("xBairro", (empresa.get("endereco_bairro") or "CENTRO")[:60], end)
+    # Contatos do prestador (opcionais, mas presentes no XML autorizado real)
+    fone = _only_digits(empresa.get("telefone", ""))
+    if fone:
+        E("fone", fone, prest)
+    email = (empresa.get("email") or "").strip()
+    if email:
+        E("email", email, prest)
 
-    # Regime de tributação do prestador
+    # Regime de tributação do prestador (conforme XML NFS-e real da Sefin Nacional)
     regime = (empresa.get("regime_tributario") or "").upper()
     is_simples = regime in ("SIMPLES_NACIONAL", "SIMPLES", "MEI")
     regTrib = etree.SubElement(prest, f"{{{ns}}}regTrib")
-    # opSimpNac: 1 = MEI, 2 = ME/EPP optante do Simples Nacional, 3 = não optante
+    # opSimpNac (CONFORME LEIAUTE OFICIAL v1.01):
+    #   1 = Não optante do Simples Nacional
+    #   2 = MEI
+    #   3 = Microempresa ou EPP optante do Simples Nacional
     if regime == "MEI":
-        E("opSimpNac", "1", regTrib)
+        op_sn = "2"
     elif is_simples:
-        E("opSimpNac", "2", regTrib)
+        op_sn = "3"
     else:
-        E("opSimpNac", "3", regTrib)
-    # regEspTrib: 0=nenhum, 1=ME municipal, 2=estimativa, 3=sociedade profissionais,
-    # 4=cooperativa, 5=MEI-SN, 6=ME/EPP-SN
-    # Muitos municípios não aceitam regEspTrib 5/6 para determinados códigos de
-    # tributação (erro E0178). O valor "0" é o mais permissivo e a informação
-    # de Simples Nacional já está no opSimpNac.
+        op_sn = "1"
+    E("opSimpNac", op_sn, regTrib)
+    # regApTribSN: regime de apuração dos tributos no SN (obrigatório se SN).
+    # 1 = Regime de Competência (padrão)  |  2 = Regime de Caixa
+    if op_sn in ("2", "3"):
+        E("regApTribSN", str(empresa.get("regime_apuracao_sn", "1")), regTrib)
+    # regEspTrib: 0=nenhum (mais permissivo). Municípios podem rejeitar 5/6.
     reg_esp = str(empresa.get("regime_especial_tributacao", "0"))
     E("regEspTrib", reg_esp, regTrib)
 
@@ -316,15 +313,20 @@ def build_dps_xml(empresa: Dict, nota: Dict, tp_amb: int = 2) -> Tuple[str, str]
     # Tributação Federal (PIS/COFINS) — obrigatório na sequência de <trib>
     tribFed = etree.SubElement(tributacao, f"{{{ns}}}tribFed")
     piscofins = etree.SubElement(tribFed, f"{{{ns}}}piscofins")
-    # CST PIS/COFINS: 49 = "Outras Operações de Saída" (usual p/ Simples Nacional
-    # onde PIS/COFINS já são recolhidos via DAS-SN).
-    cst_pc = "49" if is_simples else "01"
-    E("CST", cst_pc, piscofins)
+    # CST PIS/COFINS: "00" (Nenhum) é o valor aceito por padrão pelo SEFIN
+    # Nacional, conforme XML autorizado. Retencões próprias podem exigir outros
+    # códigos, mas para emissor normal "00" é o correto.
+    E("CST", str(empresa.get("piscofins_cst", "00")), piscofins)
 
     # Totais de Tributos (Lei 12.741/12) — obrigatório
     totTrib = etree.SubElement(tributacao, f"{{{ns}}}totTrib")
-    # indTotTrib=0: emissor optou por não informar valor aproximado dos tributos
-    E("indTotTrib", "0", totTrib)
+    # Para empresas SN, informar percentual efetivo do Simples Nacional
+    # (pTotTribSN). Para não optantes, usar indTotTrib=0 (não informar).
+    if op_sn in ("2", "3"):
+        p_sn = float(empresa.get("aliquota_sn", empresa.get("aliquota_iss", 0) or 0))
+        E("pTotTribSN", f"{p_sn:.2f}", totTrib)
+    else:
+        E("indTotTrib", "0", totTrib)
 
     xml_str = etree.tostring(root, xml_declaration=True, encoding="UTF-8", pretty_print=False).decode("utf-8")
     return xml_str, dps_id
