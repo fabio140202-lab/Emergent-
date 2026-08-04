@@ -1,5 +1,5 @@
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
-import { LayoutDashboard, Upload, FileStack, Building2, LogOut, FileText } from "lucide-react";
+import { LayoutDashboard, Upload, FileStack, Building2, LogOut, FileText, FilePlus2 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 
 const NavItem = ({ to, icon: Icon, label, testid }) => (
@@ -43,6 +43,7 @@ export default function Layout() {
         <nav className="py-4 flex-1">
           <div className="px-4 pb-2 text-xs font-bold uppercase tracking-[0.2em] text-neutral-400">Menu</div>
           <NavItem to="/dashboard" icon={LayoutDashboard} label="Dashboard" testid="nav-dashboard" />
+          <NavItem to="/nova-nota" icon={FilePlus2} label="Nova nota" testid="nav-nova-nota" />
           <NavItem to="/upload" icon={Upload} label="Enviar Lote" testid="nav-upload" />
           <NavItem to="/lotes" icon={FileStack} label="Lotes" testid="nav-lotes" />
           <NavItem to="/empresa" icon={Building2} label="Empresa" testid="nav-empresa" />

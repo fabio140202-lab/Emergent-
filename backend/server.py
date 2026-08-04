@@ -393,6 +393,7 @@ async def dashboard_stats(user_id: str = Depends(get_current_user_id)):
 
 # ============================ CONSULTAS AUXILIARES ============================
 IBGE_MUN_CACHE: dict = {}
+_MUN_LIST_CACHE: dict = {}
 
 
 async def _municipio_ibge(nome: str, uf: str) -> Optional[str]:
@@ -464,6 +465,32 @@ async def buscar_nbs(q: str = "", user_id: str = Depends(get_current_user_id)):
 @api.get("/codigos/lc116")
 async def buscar_lc116(q: str = "", user_id: str = Depends(get_current_user_id)):
     return _search_codes(LC116, q)
+
+
+@api.get("/municipios")
+async def listar_municipios(uf: str, q: str = "", codigo: str = "", user_id: str = Depends(get_current_user_id)):
+    """Autocomplete de municípios via IBGE. Cachea a lista completa por UF."""
+    uf = (uf or "").upper().strip()
+    if not uf:
+        return []
+    if uf not in _MUN_LIST_CACHE:
+        try:
+            async with httpx.AsyncClient(timeout=8.0) as c:
+                r = await c.get(f"https://servicodados.ibge.gov.br/api/v1/localidades/estados/{uf}/municipios")
+                if r.status_code == 200:
+                    _MUN_LIST_CACHE[uf] = [{"codigo": str(m["id"]), "nome": m["nome"]} for m in r.json()]
+                else:
+                    return []
+        except Exception:
+            return []
+    items = _MUN_LIST_CACHE[uf]
+    if codigo:
+        return [m for m in items if m["codigo"] == codigo]
+    ql = (q or "").strip().lower()
+    if not ql:
+        return items[:20]
+    hits = [m for m in items if ql in m["nome"].lower()]
+    return hits[:30]
 
 
 app.include_router(api)

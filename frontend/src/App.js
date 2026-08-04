@@ -11,6 +11,7 @@ import Empresa from "@/pages/Empresa";
 import UploadLote from "@/pages/UploadLote";
 import Lotes from "@/pages/Lotes";
 import LoteDetalhe from "@/pages/LoteDetalhe";
+import NovaNota from "@/pages/NovaNota";
 
 function App() {
   return (
@@ -40,6 +41,10 @@ function App() {
       </AuthProvider>
     </div>
   );
+}
+
+export default App;
+
 }
 
 export default App;

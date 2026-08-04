@@ -3,6 +3,7 @@ import { api } from "@/lib/api";
 import { toast } from "sonner";
 import { CheckCircle2, Upload, Building2, ShieldCheck, Loader2 } from "lucide-react";
 import CodeCombobox from "@/components/CodeCombobox";
+import MunicipioCombobox from "@/components/MunicipioCombobox";
 
 const initial = {
   razao_social: "", nome_fantasia: "", cnpj: "", inscricao_municipal: "",
@@ -128,8 +129,14 @@ export default function Empresa() {
               </div>
             </div>
             <Field label="Inscrição municipal" value={form.inscricao_municipal} onChange={(v) => set("inscricao_municipal", v)} testid="e-im" />
-            <Field label="Código IBGE do município (7 dígitos)" value={form.codigo_municipio} onChange={(v) => set("codigo_municipio", v)} testid="e-cmun" required />
-            <Field label="UF" value={form.endereco_uf} onChange={(v) => set("endereco_uf", v)} testid="e-uf" />
+            <MunicipioCombobox
+              label="Município"
+              value={form.codigo_municipio}
+              uf={form.endereco_uf}
+              onChange={(v) => set("codigo_municipio", v)}
+              onUfChange={(v) => set("endereco_uf", v)}
+              testid="e-municipio"
+            />
             <Field label="Logradouro" value={form.endereco_logradouro} onChange={(v) => set("endereco_logradouro", v)} testid="e-log" full />
             <Field label="Número" value={form.endereco_numero} onChange={(v) => set("endereco_numero", v)} testid="e-num" />
             <Field label="Bairro" value={form.endereco_bairro} onChange={(v) => set("endereco_bairro", v)} testid="e-bairro" />
