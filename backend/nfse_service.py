@@ -266,10 +266,19 @@ def build_dps_xml(empresa: Dict, nota: Dict, tp_amb: int = 2) -> Tuple[str, str]
     locPrest = etree.SubElement(serv, f"{{{ns}}}locPrest")
     E("cLocPrestacao", cod_municipio, locPrest)
     cserv = etree.SubElement(serv, f"{{{ns}}}cServ")
-    # cTribNac: código do serviço LC 116/03 SEM separadores.
-    # Padrão TSCodTribNac exige apenas dígitos (tipicamente 6 posições).
-    ctrib_raw = _only_digits(empresa.get("codigo_lc116", "0105"))
-    ctrib_nac = (ctrib_raw + "0000")[:6] if len(ctrib_raw) < 6 else ctrib_raw[:6]
+    # cTribNac: código do serviço da Lista de Serviços Nacional (LSN) do
+    # Sistema Nacional NFS-e — exatamente 6 dígitos no padrão IISSVV
+    # (item + subitem + variação). Exemplo: 172201 = "Cobrança em geral".
+    # Se o usuário digitar formato antigo "17.22" (4 dígitos), assumimos a
+    # variação 01 automaticamente. Se digitar já 6 dígitos, usamos como está.
+    ctrib_raw = _only_digits(empresa.get("codigo_lc116", "")) or "010101"
+    if len(ctrib_raw) >= 6:
+        ctrib_nac = ctrib_raw[:6]
+    elif len(ctrib_raw) == 4:
+        # Ex.: "1722" -> "172201" (variação 01)
+        ctrib_nac = ctrib_raw + "01"
+    else:
+        ctrib_nac = (ctrib_raw + "000001")[:6]
     E("cTribNac", ctrib_nac, cserv)
     # Ordem exigida pelo XSD: cTribNac → (cTribMun opc) → xDescServ → cNBS opc.
     E("xDescServ", (nota.get("descricao") or "Serviço prestado")[:2000], cserv)
