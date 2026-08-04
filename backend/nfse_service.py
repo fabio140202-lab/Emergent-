@@ -266,8 +266,11 @@ def build_dps_xml(empresa: Dict, nota: Dict, tp_amb: int = 2) -> Tuple[str, str]
     ctrib_raw = _only_digits(empresa.get("codigo_lc116", "0105"))
     ctrib_nac = (ctrib_raw + "0000")[:6] if len(ctrib_raw) < 6 else ctrib_raw[:6]
     E("cTribNac", ctrib_nac, cserv)
-    E("cNBS", _only_digits(empresa.get("codigo_nbs", "120110100")), cserv)
+    # Ordem exigida pelo XSD: cTribNac → (cTribMun opc) → xDescServ → cNBS opc.
     E("xDescServ", (nota.get("descricao") or "Serviço prestado")[:2000], cserv)
+    cnbs = _only_digits(empresa.get("codigo_nbs", ""))
+    if cnbs:
+        E("cNBS", cnbs, cserv)
 
     # Valores
     valores = etree.SubElement(inf, f"{{{ns}}}valores")
