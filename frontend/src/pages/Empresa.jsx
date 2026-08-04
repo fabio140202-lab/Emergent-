@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
-import { CheckCircle2, Upload, Building2, ShieldCheck } from "lucide-react";
+import { CheckCircle2, Upload, Building2, ShieldCheck, Loader2 } from "lucide-react";
+import CodeCombobox from "@/components/CodeCombobox";
 
 const initial = {
   razao_social: "", nome_fantasia: "", cnpj: "", inscricao_municipal: "",
@@ -18,6 +19,35 @@ export default function Empresa() {
   const [empresa, setEmpresa] = useState(null);
   const [cert, setCert] = useState({ file: null, senha: "" });
   const [saving, setSaving] = useState(false);
+  const [cnpjLoading, setCnpjLoading] = useState(false);
+
+  const consultarCNPJ = async () => {
+    const doc = (form.cnpj || "").replace(/\D/g, "");
+    if (doc.length !== 14) return;
+    setCnpjLoading(true);
+    try {
+      const r = await api.get(`/consulta/cnpj/${doc}`);
+      const d = r.data;
+      setForm((f) => ({
+        ...f,
+        cnpj: d.cnpj,
+        razao_social: d.razao_social || f.razao_social,
+        nome_fantasia: d.nome_fantasia || f.nome_fantasia,
+        endereco_logradouro: d.endereco_logradouro || f.endereco_logradouro,
+        endereco_numero: d.endereco_numero || f.endereco_numero,
+        endereco_bairro: d.endereco_bairro || f.endereco_bairro,
+        endereco_cep: d.endereco_cep || f.endereco_cep,
+        endereco_uf: d.endereco_uf || f.endereco_uf,
+        codigo_municipio: d.codigo_municipio || f.codigo_municipio,
+        regime_tributario: d.regime_tributario || f.regime_tributario,
+      }));
+      toast.success(`Dados carregados da Receita: ${d.razao_social}`);
+    } catch (err) {
+      toast.error(err?.response?.data?.detail || "Não foi possível consultar o CNPJ");
+    } finally {
+      setCnpjLoading(false);
+    }
+  };
 
   useEffect(() => {
     api.get("/empresa").then((r) => {
@@ -84,8 +114,8 @@ export default function Empresa() {
           <div className="border-t border-[#E5E5E5]" />
           <SectionTitle title="Configuração fiscal do serviço" />
           <div className="p-6 grid grid-cols-2 gap-4">
-            <Field label="Código NBS" value={form.codigo_nbs} onChange={(v) => set("codigo_nbs", v)} testid="e-nbs" />
-            <Field label="Código LC 116 (cTribNac)" value={form.codigo_lc116} onChange={(v) => set("codigo_lc116", v)} testid="e-lc116" />
+            <CodeCombobox label="Código NBS" value={form.codigo_nbs} onChange={(v) => set("codigo_nbs", v)} endpoint="nbs" testid="e-nbs" />
+            <CodeCombobox label="Código LC 116 (cTribNac)" value={form.codigo_lc116} onChange={(v) => set("codigo_lc116", v)} endpoint="lc116" testid="e-lc116" />
             <Field label="Descrição padrão do serviço" value={form.descricao_servico_padrao} onChange={(v) => set("descricao_servico_padrao", v)} testid="e-desc" full />
             <Field label="Alíquota ISS (%)" value={form.aliquota_iss} onChange={(v) => set("aliquota_iss", parseFloat(v) || 0)} testid="e-aliq" type="number" step="0.01" />
             <SelectField label="Regime tributário" value={form.regime_tributario} onChange={(v) => set("regime_tributario", v)} testid="e-reg"
@@ -179,3 +209,4 @@ const SelectField = ({ label, value, onChange, options, testid }) => (
     </select>
   </div>
 );
+

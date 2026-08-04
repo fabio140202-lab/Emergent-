@@ -1,16 +1,20 @@
 import os
+import re
 import base64
 import logging
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import List, Optional
 
+import httpx
 from fastapi import FastAPI, APIRouter, Depends, HTTPException, UploadFile, File, Form
 from fastapi.responses import Response
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic import BaseModel
+
+from codes_data import LC116, NBS, search as _search_codes
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -385,6 +389,81 @@ async def dashboard_stats(user_id: str = Depends(get_current_user_id)):
         "valor_autorizado": valor_autorizado,
         "ultimos_lotes": lotes[:5] if lotes else [],
     }
+
+
+# ============================ CONSULTAS AUXILIARES ============================
+IBGE_MUN_CACHE: dict = {}
+
+
+async def _municipio_ibge(nome: str, uf: str) -> Optional[str]:
+    if not nome or not uf:
+        return None
+    key = f"{uf.upper()}|{nome.strip().upper()}"
+    if key in IBGE_MUN_CACHE:
+        return IBGE_MUN_CACHE[key]
+    try:
+        async with httpx.AsyncClient(timeout=8.0) as c:
+            r = await c.get(f"https://servicodados.ibge.gov.br/api/v1/localidades/estados/{uf}/municipios")
+            if r.status_code == 200:
+                for m in r.json():
+                    if m.get("nome", "").strip().upper() == nome.strip().upper():
+                        code = str(m["id"])
+                        IBGE_MUN_CACHE[key] = code
+                        return code
+    except Exception:
+        return None
+    return None
+
+
+@api.get("/consulta/cnpj/{cnpj}")
+async def consulta_cnpj(cnpj: str, user_id: str = Depends(get_current_user_id)):
+    """Consulta dados públicos da Receita Federal via BrasilAPI."""
+    doc = re.sub(r"\D", "", cnpj or "")
+    if len(doc) != 14:
+        raise HTTPException(400, "CNPJ inválido (esperado 14 dígitos)")
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as c:
+            r = await c.get(f"https://brasilapi.com.br/api/cnpj/v1/{doc}")
+            if r.status_code == 404:
+                raise HTTPException(404, "CNPJ não encontrado na Receita")
+            if r.status_code != 200:
+                raise HTTPException(502, f"Falha ao consultar Receita ({r.status_code})")
+            data = r.json()
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(502, f"Erro ao consultar Receita: {e}")
+
+    municipio_nome = data.get("municipio") or ""
+    uf = data.get("uf") or ""
+    codigo_ibge = await _municipio_ibge(municipio_nome, uf)
+
+    return {
+        "cnpj": doc,
+        "razao_social": data.get("razao_social") or "",
+        "nome_fantasia": data.get("nome_fantasia") or "",
+        "endereco_logradouro": (f"{data.get('descricao_tipo_de_logradouro') or ''} {data.get('logradouro') or ''}").strip(),
+        "endereco_numero": data.get("numero") or "",
+        "endereco_bairro": data.get("bairro") or "",
+        "endereco_cep": (data.get("cep") or "").replace(".", "").replace("-", ""),
+        "endereco_uf": uf,
+        "municipio_nome": municipio_nome,
+        "codigo_municipio": codigo_ibge or "",
+        "situacao": data.get("descricao_situacao_cadastral") or "",
+        "cnae_principal": (data.get("cnae_fiscal_descricao") or ""),
+        "regime_tributario": ((data.get("opcao_pelo_simples") and "SIMPLES_NACIONAL") or
+                              (data.get("opcao_pelo_mei") and "MEI") or ""),
+    }
+
+
+@api.get("/codigos/nbs")
+async def buscar_nbs(q: str = "", user_id: str = Depends(get_current_user_id)):
+    return _search_codes(NBS, q)
+
+
+@api.get("/codigos/lc116")
+async def buscar_lc116(q: str = "", user_id: str = Depends(get_current_user_id)):
+    return _search_codes(LC116, q)
 
 
 app.include_router(api)

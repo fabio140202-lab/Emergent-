@@ -1,0 +1,62 @@
+{
+  "summary": "Testados os 3 novos endpoints backend (/consulta/cnpj/{cnpj}, /codigos/nbs, /codigos/lc116) + regressão /lotes: 9/9 pytest verdes. Frontend: CodeCombobox (NBS e LC 116) 100% funcional — abre dropdown, filtra por 'software' e 'intermedia', seleciona, mostra descrição e limpa. PORÉM: a integração de auto-busca de CNPJ na tela /empresa NÃO está funcional — a função consultarCNPJ existe mas nunca é chamada (não há botão data-testid=cnpj-consultar nem onBlur no input CNPJ).",
+  "tested_scope": ["backend", "frontend", "integration"],
+  "backend_issues": {"critical": [], "minor": []},
+  "backend_results": {
+    "passed_tests": [
+      "GET /api/consulta/cnpj/47960950000121 -> 200 razao_social='MAGAZINE LUIZA S/A', endereco_uf='SP', codigo_municipio populado, logradouro preenchido",
+      "GET /api/consulta/cnpj/123 -> 400 (CNPJ inválido)",
+      "GET /api/consulta/cnpj/{...} sem token -> 401",
+      "GET /api/codigos/nbs?q=software -> 200 items filtrados",
+      "GET /api/codigos/nbs?q= -> 200 lista default (<=20)",
+      "GET /api/codigos/lc116?q=intermedia -> 200 items filtrados",
+      "GET /api/codigos/nbs e /lc116 sem token -> 401",
+      "POST /api/lotes sem empresa_id -> 422 (regressão OK)"
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "Empresa.jsx",
+        "issue": "Função consultarCNPJ definida mas NUNCA acionada: não existe botão data-testid='cnpj-consultar' e o input CNPJ (Field) não tem onBlur wired. Requisito explícito do usuário não atendido.",
+        "selector": "[data-testid='e-cnpj']",
+        "priority": "HIGH"
+      }
+    ],
+    "integration_issues": [
+      {
+        "flow": "Auto-preenchimento de endereço/razão social a partir do CNPJ",
+        "issue": "Ao digitar CNPJ 47960950000121 e sair do campo (blur), nada acontece; não há botão para disparar. Backend está OK e retorna os dados, mas o frontend não os solicita.",
+        "affected_selectors": ["[data-testid='cnpj-consultar']", "[data-testid='e-cnpj']"]
+      }
+    ],
+    "design_issues": [],
+    "ui_passed": [
+      "CodeCombobox NBS: input aceita 'software', dropdown [data-testid='e-nbs-dropdown'] aparece, opções [data-testid^='e-nbs-opt-'] são clicáveis; após seleção o valor do input vira o código escolhido.",
+      "CodeCombobox LC116: idem com 'intermedia' -> opções listadas e selecionadas; descrição aparece abaixo do input.",
+      "Botão de limpar [data-testid='e-nbs-clear'] apaga o valor corretamente.",
+      "Login demo funciona; /empresa carrega com [data-testid='empresa-page']."
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_novos_endpoints.py",
+    "/app/test_reports/pytest/novos_endpoints.xml"
+  ],
+  "action_items": [
+    "CRÍTICO: Em /app/frontend/src/pages/Empresa.jsx adicionar um botão ao lado do input CNPJ com data-testid='cnpj-consultar' que chama consultarCNPJ() e/ou adicionar onBlur no input CNPJ que também chama consultarCNPJ(). O componente Field atual não suporta onBlur — ou extender o Field para aceitar onBlur, ou renderizar o input CNPJ inline com botão adjacente.",
+    "Exemplo mínimo: <div className='col-span-1 flex gap-2'><input data-testid='e-cnpj' value={form.cnpj} onChange={...} onBlur={consultarCNPJ}/><button type='button' data-testid='cnpj-consultar' onClick={consultarCNPJ} disabled={cnpjLoading}>Consultar</button></div>"
+  ],
+  "critical_code_review_comments": [
+    "Empresa.jsx: cnpjLoading state definido mas não usado visualmente (nenhum spinner/disable renderizado).",
+    "CodeCombobox: onChange dispara para cada tecla digitada, salvando texto parcial como 'value' antes da seleção — pode gravar código inválido se o usuário sair sem escolher da lista. Considerar só chamar onChange no pick().",
+    "codes_data.search(): o break dentro do loop está fora do if — quando o item não bate, decrementa o limite de forma correta apenas se hits crescer; a lógica atual funciona porém é frágil (o break checa len(hits) sempre)."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "100%", "frontend": "70%"},
+  "test_credentials": "demo@shopeenfse.com / Demo@2026",
+  "seed_data_creation": "",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Backend está 100% funcional. Após main agent adicionar botão 'cnpj-consultar' e/ou onBlur no CNPJ, refazer teste UI: preencher [data-testid='e-cnpj'] com 47960950000121, clicar [data-testid='cnpj-consultar'], aguardar ~3s, e verificar que e-razao/e-uf/e-cmun/e-log/e-bairro foram preenchidos automaticamente com dados do Magalu. CUIDADO: em usuário demo, já existe empresa persistida (Loja Shopee LTDA / 19131243000197 / 3550308) — usar usuário recém-registrado para evitar overwrite do useEffect de carregar empresa.",
+  "rca of the issue": "A função consultarCNPJ foi implementada corretamente no state hook mas o main agent esqueceu de adicionar o gatilho UI (botão e/ou onBlur). Provavelmente o search_replace da iteração adicionou apenas a função sem editar o JSX do input CNPJ."
+}
