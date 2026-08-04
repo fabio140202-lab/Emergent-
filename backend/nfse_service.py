@@ -20,7 +20,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.x509 import Certificate
 
 try:
-    from signxml import XMLSigner, methods
+    from signxml import XMLSigner, methods, namespaces as _signxml_ns
     HAS_SIGNXML = True
 except Exception:
     HAS_SIGNXML = False
@@ -247,6 +247,10 @@ def sign_dps_xml(xml_str: str, pfx_bytes: bytes, password: str) -> str:
         digest_algorithm="sha256",
         c14n_algorithm="http://www.w3.org/TR/2001/REC-xml-c14n-20010315",
     )
+    # NFS-e Nacional (erro E1228): a tag <Signature> NÃO pode ter prefixo (ex: ds:).
+    # Configura o signxml para gerar a assinatura com o namespace xmldsig como
+    # namespace default (xmlns="http://www.w3.org/2000/09/xmldsig#") em vez de "ds:".
+    signer.namespaces = {None: _signxml_ns.ds}
     cert_pem = cert.public_bytes(serialization.Encoding.PEM)
     signed = signer.sign(root, key=key, cert=cert_pem)
     return etree.tostring(signed, xml_declaration=True, encoding="UTF-8").decode("utf-8")
