@@ -349,7 +349,9 @@ async def preencher_tomador_por_cnpj(nota_id: str, user_id: str = Depends(get_cu
         raise HTTPException(502, f"Erro ao consultar Receita: {e}")
     municipio_nome = data.get("municipio") or ""
     uf = data.get("uf") or ""
-    codigo_ibge = await _municipio_ibge(municipio_nome, uf)
+    codigo_ibge = str(data.get("codigo_municipio_ibge") or "").strip()
+    if not codigo_ibge and municipio_nome and uf:
+        codigo_ibge = await _municipio_ibge(municipio_nome, uf) or ""
     logradouro = (f"{data.get('descricao_tipo_de_logradouro') or ''} {data.get('logradouro') or ''}").strip()
     campos = {
         "tomador_nome": data.get("razao_social") or nota.get("tomador_nome", ""),
@@ -497,7 +499,12 @@ async def consulta_cnpj(cnpj: str, user_id: str = Depends(get_current_user_id)):
 
     municipio_nome = data.get("municipio") or ""
     uf = data.get("uf") or ""
-    codigo_ibge = await _municipio_ibge(municipio_nome, uf)
+    # BrasilAPI já retorna o código IBGE do município no campo
+    # `codigo_municipio_ibge` (7 dígitos). Se disponível, usar direto — evita
+    # dependência de nome com/sem acento na consulta da API do IBGE.
+    codigo_ibge = str(data.get("codigo_municipio_ibge") or "").strip()
+    if not codigo_ibge and municipio_nome and uf:
+        codigo_ibge = await _municipio_ibge(municipio_nome, uf) or ""
 
     return {
         "cnpj": doc,
