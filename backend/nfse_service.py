@@ -249,12 +249,11 @@ def build_dps_xml(empresa: Dict, nota: Dict, tp_amb: int = 2) -> Tuple[str, str]
         E("opSimpNac", "3", regTrib)
     # regEspTrib: 0=nenhum, 1=ME municipal, 2=estimativa, 3=sociedade profissionais,
     # 4=cooperativa, 5=MEI-SN, 6=ME/EPP-SN
-    if regime == "MEI":
-        E("regEspTrib", "5", regTrib)
-    elif is_simples:
-        E("regEspTrib", "6", regTrib)
-    else:
-        E("regEspTrib", "0", regTrib)
+    # Muitos municípios não aceitam regEspTrib 5/6 para determinados códigos de
+    # tributação (erro E0178). O valor "0" é o mais permissivo e a informação
+    # de Simples Nacional já está no opSimpNac.
+    reg_esp = str(empresa.get("regime_especial_tributacao", "0"))
+    E("regEspTrib", reg_esp, regTrib)
 
     # Tomador
     tom = etree.SubElement(inf, f"{{{ns}}}toma")
