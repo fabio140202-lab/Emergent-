@@ -213,6 +213,36 @@ def build_dps_xml(empresa: Dict, nota: Dict, tp_amb: int = 2) -> Tuple[str, str]
     prest = etree.SubElement(inf, f"{{{ns}}}prest")
     E("CNPJ", cnpj, prest)
     E("IM", empresa.get("inscricao_municipal", ""), prest)
+    E("xNome", (empresa.get("razao_social") or empresa.get("nome_fantasia") or "Prestador")[:300], prest)
+
+    # Endereço nacional do prestador (obrigatório)
+    end = etree.SubElement(prest, f"{{{ns}}}end")
+    endNac = etree.SubElement(end, f"{{{ns}}}endNac")
+    E("cMun", cod_municipio, endNac)
+    E("CEP", _only_digits(empresa.get("endereco_cep", "")).zfill(8), endNac)
+    E("xLgr", (empresa.get("endereco_logradouro") or "SEM ENDERECO")[:255], end)
+    E("nro", (empresa.get("endereco_numero") or "S/N")[:60], end)
+    E("xBairro", (empresa.get("endereco_bairro") or "CENTRO")[:60], end)
+
+    # Regime de tributação do prestador
+    regime = (empresa.get("regime_tributario") or "").upper()
+    is_simples = regime in ("SIMPLES_NACIONAL", "SIMPLES", "MEI")
+    regTrib = etree.SubElement(prest, f"{{{ns}}}regTrib")
+    # opSimpNac: 1 = MEI, 2 = ME/EPP optante do Simples Nacional, 3 = não optante
+    if regime == "MEI":
+        E("opSimpNac", "1", regTrib)
+    elif is_simples:
+        E("opSimpNac", "2", regTrib)
+    else:
+        E("opSimpNac", "3", regTrib)
+    # regEspTrib: 0=nenhum, 1=ME municipal, 2=estimativa, 3=sociedade profissionais,
+    # 4=cooperativa, 5=MEI-SN, 6=ME/EPP-SN
+    if regime == "MEI":
+        E("regEspTrib", "5", regTrib)
+    elif is_simples:
+        E("regEspTrib", "6", regTrib)
+    else:
+        E("regEspTrib", "0", regTrib)
 
     # Tomador
     tom = etree.SubElement(inf, f"{{{ns}}}toma")
