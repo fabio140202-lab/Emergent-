@@ -182,6 +182,57 @@ async def _load_empresa_full(user_id: str) -> dict:
     return e
 
 
+class PreviewNotaRequest(BaseModel):
+    """Dados de uma nota para gerar XML de prévia (sem persistir/emitir)."""
+    tomador_nome: str = ""
+    tomador_documento: str = ""
+    valor_servico: float = 0.0
+    descricao: str = ""
+    data_competencia: str = ""
+    referencia_shopee: str = ""
+    tomador_codigo_municipio: str = ""
+    tomador_cep: str = ""
+    tomador_logradouro: str = ""
+    tomador_numero: str = ""
+    tomador_complemento: str = ""
+    tomador_bairro: str = ""
+    tomador_uf: str = ""
+
+
+@api.post("/notas/preview")
+async def preview_nota(payload: PreviewNotaRequest, user_id: str = Depends(get_current_user_id)):
+    """Gera o XML da DPS que seria enviado ao SEFIN, sem assinar nem transmitir.
+    Útil para o usuário revisar todos os dados antes de emitir de verdade."""
+    empresa = await _load_empresa_full(user_id)
+    # usa um número sequencial de prévia (não altera o contador da empresa)
+    numero_preview = int(empresa.get("proximo_numero_dps", 1))
+    tp_amb = 1 if empresa.get("ambiente") == "PRODUCAO" else 2
+    nota_dict = payload.model_dump()
+    nota_dict["numero_dps"] = numero_preview
+    try:
+        xml, dps_id = build_dps_xml(empresa, nota_dict, tp_amb=tp_amb)
+    except Exception as e:
+        raise HTTPException(400, f"Falha ao gerar prévia: {e}")
+    return {
+        "xml": xml,
+        "dps_id": dps_id,
+        "numero_dps_previsto": numero_preview,
+        "serie_dps": empresa.get("serie_dps", "1"),
+        "ambiente": empresa.get("ambiente", "HOMOLOGACAO"),
+        "prestador": {
+            "cnpj": empresa.get("cnpj"),
+            "razao_social": empresa.get("razao_social"),
+            "inscricao_municipal": empresa.get("inscricao_municipal"),
+            "municipio": empresa.get("codigo_municipio"),
+            "regime_tributario": empresa.get("regime_tributario"),
+            "aliquota_sn": empresa.get("aliquota_sn") or empresa.get("aliquota_iss"),
+            "codigo_lc116": empresa.get("codigo_lc116"),
+            "codigo_nbs": empresa.get("codigo_nbs"),
+        },
+    }
+
+
+
 @api.post("/lotes")
 async def criar_lote(payload: CriarLoteRequest, user_id: str = Depends(get_current_user_id)):
     empresa = await _load_empresa_full(user_id)

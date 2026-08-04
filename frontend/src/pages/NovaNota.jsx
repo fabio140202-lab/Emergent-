@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
-import { Loader2, User, DollarSign, MapPin, Search } from "lucide-react";
+import { Loader2, User, DollarSign, MapPin, Search, Eye, X, FileText, Code } from "lucide-react";
 
 const today = () => new Date().toISOString().slice(0, 10);
 const onlyDigits = (s) => (s || "").replace(/\D/g, "");
@@ -23,6 +23,8 @@ export default function NovaNota() {
   const [empresa, setEmpresa] = useState(null);
   const [emitindo, setEmitindo] = useState(false);
   const [buscando, setBuscando] = useState(false);
+  const [preview, setPreview] = useState(null); // {xml, dps_id, prestador, ...}
+  const [gerandoPreview, setGerandoPreview] = useState(false);
   const [form, setForm] = useState({
     tomador_nome: "",
     tomador_documento: "",
@@ -126,6 +128,35 @@ export default function NovaNota() {
     }
   };
 
+  const gerarPreview = async () => {
+    const v = parseFloat(String(form.valor_servico).replace(",", "."));
+    if (!v || v <= 0) return toast.error("Valor do serviço inválido");
+    if (!form.descricao) return toast.error("Preencha a descrição");
+    try {
+      setGerandoPreview(true);
+      const { data } = await api.post("/notas/preview", {
+        tomador_nome: form.tomador_nome || "Consumidor",
+        tomador_documento: onlyDigits(form.tomador_documento),
+        valor_servico: v,
+        descricao: form.descricao,
+        data_competencia: form.data_competencia,
+        referencia_shopee: form.referencia_shopee || "",
+        tomador_codigo_municipio: form.tomador_codigo_municipio || "",
+        tomador_cep: onlyDigits(form.tomador_cep),
+        tomador_logradouro: form.tomador_logradouro || "",
+        tomador_numero: form.tomador_numero || "",
+        tomador_complemento: form.tomador_complemento || "",
+        tomador_bairro: form.tomador_bairro || "",
+        tomador_uf: form.tomador_uf || "",
+      });
+      setPreview({ ...data, form });
+    } catch (err) {
+      toast.error(err?.response?.data?.detail || "Falha ao gerar prévia");
+    } finally {
+      setGerandoPreview(false);
+    }
+  };
+
   const brl = (v) => {
     const n = parseFloat(String(v).replace(",", "."));
     return isNaN(n) ? "R$ 0,00" : n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -209,14 +240,20 @@ export default function NovaNota() {
             <Field className="col-span-6 md:col-span-3" label="Data de competência" value={form.data_competencia} onChange={(v) => set("data_competencia", v)} testid="n-data" type="date" required />
           </div>
 
-          <div className="border-t border-[#E5E5E5] p-6 flex items-center justify-between">
+          <div className="border-t border-[#E5E5E5] p-6 flex items-center justify-between flex-wrap gap-3">
             <div className="text-xs text-neutral-500">
               Alíquota ISS aplicada: <span className="font-mono text-black">{empresa?.aliquota_iss ?? "—"}%</span> · cTribNac: <span className="font-mono text-black">{empresa?.codigo_lc116 ?? "—"}</span>
             </div>
-            <button type="submit" disabled={emitindo || !empresa?.certificado_uploaded} data-testid="nova-nota-emitir"
-              className="px-6 py-3 bg-[#002FA7] hover:bg-[#00247D] text-white text-sm font-medium tracking-tight transition-colors duration-200 disabled:opacity-60 flex items-center gap-2">
-              {emitindo ? <><Loader2 size={16} className="animate-spin" /> Emitindo...</> : "Emitir NFS-e"}
-            </button>
+            <div className="flex items-center gap-3">
+              <button type="button" onClick={gerarPreview} disabled={gerandoPreview} data-testid="nova-nota-preview"
+                className="px-5 py-3 border border-neutral-300 hover:bg-neutral-50 text-sm font-medium tracking-tight flex items-center gap-2 disabled:opacity-60">
+                {gerandoPreview ? <><Loader2 size={16} className="animate-spin" /> Gerando...</> : <><Eye size={16} /> Ver prévia</>}
+              </button>
+              <button type="submit" disabled={emitindo || !empresa?.certificado_uploaded} data-testid="nova-nota-emitir"
+                className="px-6 py-3 bg-[#002FA7] hover:bg-[#00247D] text-white text-sm font-medium tracking-tight transition-colors duration-200 disabled:opacity-60 flex items-center gap-2">
+                {emitindo ? <><Loader2 size={16} className="animate-spin" /> Emitindo...</> : "Emitir NFS-e"}
+              </button>
+            </div>
           </div>
         </div>
 
@@ -246,8 +283,209 @@ export default function NovaNota() {
           </div>
         </aside>
       </form>
+
+      {preview && (
+        <PreviaNotaModal
+          preview={preview}
+          empresa={empresa}
+          onClose={() => setPreview(null)}
+          onEmitir={() => { setPreview(null); document.querySelector('[data-testid="nova-nota-emitir"]')?.click(); }}
+        />
+      )}
     </div>
   );
+}
+
+function PreviaNotaModal({ preview, empresa, onClose, onEmitir }) {
+  const [tab, setTab] = useState("visual"); // visual | xml
+  const brl = (v) => (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  const f = preview.form || {};
+  const p = preview.prestador || {};
+  const valor = parseFloat(String(f.valor_servico).replace(",", ".")) || 0;
+  const aliq = Number(p.aliquota_sn || 0);
+  const iss = (valor * aliq / 100);
+
+  return (
+    <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4" data-testid="modal-previa-nota">
+      <div className="bg-white border border-[#E5E5E5] w-full max-w-4xl max-h-[92vh] overflow-hidden flex flex-col">
+        <div className="flex items-center justify-between p-5 border-b border-[#E5E5E5]">
+          <div>
+            <div className="text-xs font-bold uppercase tracking-[0.25em] text-neutral-500">Prévia — sem emitir</div>
+            <h2 className="text-2xl font-medium tracking-tight mt-1">Como sua NFS-e vai ser gerada</h2>
+          </div>
+          <button onClick={onClose} className="p-2 hover:bg-neutral-100"><X size={18} /></button>
+        </div>
+
+        <div className="flex border-b border-[#E5E5E5]">
+          <TabBtn active={tab==='visual'} onClick={() => setTab('visual')} icon={FileText}>Visualização</TabBtn>
+          <TabBtn active={tab==='xml'} onClick={() => setTab('xml')} icon={Code}>XML da DPS</TabBtn>
+          <div className="ml-auto flex items-center gap-3 pr-4 text-xs font-mono text-neutral-500">
+            <span>Ambiente: <span className={preview.ambiente === 'PRODUCAO' ? 'text-[#B45309] font-bold' : 'text-neutral-800'}>{preview.ambiente}</span></span>
+            <span>·</span>
+            <span>DPS: {preview.dps_id}</span>
+          </div>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-6 bg-neutral-50">
+          {tab === 'visual' && (
+            <div className="max-w-3xl mx-auto bg-white border border-[#E5E5E5] shadow-sm">
+              <div className="p-6 border-b border-[#E5E5E5] bg-gradient-to-b from-neutral-50 to-white">
+                <div className="flex items-start justify-between gap-6">
+                  <div>
+                    <div className="text-[10px] font-bold uppercase tracking-[0.3em] text-neutral-500">Nota Fiscal de Serviço Eletrônica</div>
+                    <div className="text-3xl font-medium tracking-tighter mt-1">NFS-e Nacional</div>
+                    <div className="text-xs font-mono text-neutral-500 mt-2">
+                      DPS Nº {preview.numero_dps_previsto} · Série {preview.serie_dps}
+                    </div>
+                  </div>
+                  <div className="text-right text-xs">
+                    <div className="text-neutral-500 uppercase tracking-widest">Prévia (não emitida)</div>
+                    <div className="text-2xl font-medium tracking-tight mt-1">{brl(valor)}</div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-0 border-b border-[#E5E5E5]">
+                <PreviewBlock title="Prestador do serviço">
+                  <PreviewLine label="Razão social">{p.razao_social}</PreviewLine>
+                  <PreviewLine label="CNPJ" mono>{formatDoc(p.cnpj || "")}</PreviewLine>
+                  <PreviewLine label="Inscrição Municipal" mono>{p.inscricao_municipal || "—"}</PreviewLine>
+                  <PreviewLine label="Regime tributário">{p.regime_tributario}</PreviewLine>
+                </PreviewBlock>
+                <PreviewBlock title="Tomador do serviço" borderL>
+                  <PreviewLine label="Nome / Razão social">{f.tomador_nome || "—"}</PreviewLine>
+                  <PreviewLine label="CPF / CNPJ" mono>{formatDoc(f.tomador_documento || "") || "—"}</PreviewLine>
+                  <PreviewLine label="Endereço">
+                    {f.tomador_logradouro
+                      ? `${f.tomador_logradouro}, ${f.tomador_numero || "s/n"}${f.tomador_complemento ? ", " + f.tomador_complemento : ""} — ${f.tomador_bairro || ""}`
+                      : "—"}
+                  </PreviewLine>
+                  <PreviewLine label="CEP / Município / UF" mono>
+                    {(f.tomador_cep || "—")} · {(f.tomador_codigo_municipio || "—")} · {(f.tomador_uf || "—")}
+                  </PreviewLine>
+                </PreviewBlock>
+              </div>
+
+              <div className="p-6 border-b border-[#E5E5E5]">
+                <div className="text-[10px] font-bold uppercase tracking-[0.25em] text-neutral-500">Descrição do serviço</div>
+                <div className="text-sm mt-2 whitespace-pre-wrap">{f.descricao || "—"}</div>
+                <div className="grid grid-cols-4 gap-4 mt-4 pt-4 border-t border-[#F0F0F0] text-xs">
+                  <div>
+                    <div className="text-neutral-500 uppercase tracking-widest">Competência</div>
+                    <div className="font-mono mt-1">{f.data_competencia}</div>
+                  </div>
+                  <div>
+                    <div className="text-neutral-500 uppercase tracking-widest">Cód. LC 116</div>
+                    <div className="font-mono mt-1">{p.codigo_lc116 || "—"}</div>
+                  </div>
+                  <div>
+                    <div className="text-neutral-500 uppercase tracking-widest">Cód. NBS</div>
+                    <div className="font-mono mt-1">{p.codigo_nbs || "—"}</div>
+                  </div>
+                  <div>
+                    <div className="text-neutral-500 uppercase tracking-widest">Alíquota</div>
+                    <div className="font-mono mt-1">{aliq}%</div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-6 bg-neutral-50">
+                <div className="flex items-end justify-between">
+                  <div>
+                    <div className="text-[10px] font-bold uppercase tracking-[0.25em] text-neutral-500">Valor do serviço</div>
+                    <div className="text-3xl font-medium tracking-tight">{brl(valor)}</div>
+                  </div>
+                  <div className="text-right">
+                    <div className="text-[10px] font-bold uppercase tracking-[0.25em] text-neutral-500">ISS aproximado ({aliq}%)</div>
+                    <div className="text-lg font-mono">{brl(iss)}</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {tab === 'xml' && (
+            <div className="max-w-4xl mx-auto">
+              <div className="text-xs text-neutral-500 mb-2 font-mono">
+                Este é exatamente o XML da DPS que será assinado com seu certificado A1 e enviado ao SEFIN Nacional.
+              </div>
+              <pre className="bg-white border border-[#E5E5E5] p-4 text-[11px] font-mono overflow-x-auto whitespace-pre-wrap leading-relaxed" data-testid="previa-xml">
+                {formatXml(preview.xml)}
+              </pre>
+              <button onClick={() => { navigator.clipboard.writeText(preview.xml); toast.success('XML copiado!'); }}
+                className="mt-3 px-3 py-1.5 text-xs border border-neutral-300 hover:bg-neutral-50">
+                Copiar XML
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div className="flex items-center justify-between p-5 border-t border-[#E5E5E5]">
+          <div className="text-xs text-neutral-500">
+            {preview.ambiente === 'PRODUCAO'
+              ? <span className="text-[#B45309]">⚠️ Ambiente de PRODUÇÃO — ao emitir, uma NFS-e real será gerada.</span>
+              : <span>🧪 Ambiente de HOMOLOGAÇÃO — nenhuma nota fiscal real será emitida.</span>}
+          </div>
+          <div className="flex gap-2">
+            <button onClick={onClose} className="px-4 py-2 text-sm font-medium border border-neutral-300 hover:bg-neutral-50">
+              Voltar e editar
+            </button>
+            <button onClick={onEmitir} data-testid="previa-confirmar-emitir"
+              className="px-5 py-2 text-sm font-medium bg-[#002FA7] hover:bg-[#00247D] text-white">
+              Confirmar e emitir
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const TabBtn = ({ active, onClick, icon: Icon, children }) => (
+  <button onClick={onClick} className={`px-5 py-3 text-xs font-bold uppercase tracking-widest flex items-center gap-2 ${active ? 'bg-black text-white' : 'text-neutral-500 hover:bg-neutral-50'}`}>
+    <Icon size={13} /> {children}
+  </button>
+);
+
+const PreviewBlock = ({ title, children, borderL }) => (
+  <div className={`p-5 ${borderL ? "border-l border-[#E5E5E5]" : ""}`}>
+    <div className="text-[10px] font-bold uppercase tracking-[0.25em] text-neutral-500 mb-3">{title}</div>
+    <div className="space-y-2">{children}</div>
+  </div>
+);
+const PreviewLine = ({ label, children, mono }) => (
+  <div>
+    <div className="text-[10px] uppercase tracking-widest text-neutral-400">{label}</div>
+    <div className={`text-sm ${mono ? "font-mono" : ""} truncate`}>{children}</div>
+  </div>
+);
+
+function formatXml(xml) {
+  if (!xml) return "";
+  try {
+    // Indenta usando o browser DOMParser + XMLSerializer
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(xml, "application/xml");
+    const raw = new XMLSerializer().serializeToString(doc);
+    // Simples pretty-print baseado em quebras
+    return raw
+      .replace(/></g, ">\n<")
+      .split("\n")
+      .map((line, i, all) => {
+        // indenta baseado no nivel
+        let depth = 0;
+        for (let j = 0; j < i; j++) {
+          const l = all[j];
+          if (/^<[^!?/][^>]*[^/]>$/.test(l)) depth++;
+          else if (/^<\//.test(l)) depth--;
+        }
+        if (/^<\//.test(line)) depth--;
+        return "  ".repeat(Math.max(0, depth)) + line;
+      })
+      .join("\n");
+  } catch {
+    return xml;
+  }
 }
 
 const SectionTitle = ({ title, icon: Icon, hint }) => (
