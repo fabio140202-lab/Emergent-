@@ -257,6 +257,9 @@ def build_dps_xml(empresa: Dict, nota: Dict, tp_amb: int = 2) -> Tuple[str, str]
 
     # Serviço
     serv = etree.SubElement(inf, f"{{{ns}}}serv")
+    # locPrest — local da prestação do serviço (obrigatório).
+    locPrest = etree.SubElement(serv, f"{{{ns}}}locPrest")
+    E("cLocPrestacao", cod_municipio, locPrest)
     cserv = etree.SubElement(serv, f"{{{ns}}}cServ")
     E("cTribNac", empresa.get("codigo_lc116", "01.05"), cserv)
     E("cNBS", empresa.get("codigo_nbs", "1.0201.10.00"), cserv)
