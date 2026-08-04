@@ -261,10 +261,13 @@ def build_dps_xml(empresa: Dict, nota: Dict, tp_amb: int = 2) -> Tuple[str, str]
     locPrest = etree.SubElement(serv, f"{{{ns}}}locPrest")
     E("cLocPrestacao", cod_municipio, locPrest)
     cserv = etree.SubElement(serv, f"{{{ns}}}cServ")
-    E("cTribNac", empresa.get("codigo_lc116", "01.05"), cserv)
-    E("cNBS", empresa.get("codigo_nbs", "1.0201.10.00"), cserv)
+    # cTribNac: código do serviço LC 116/03 SEM separadores.
+    # Padrão TSCodTribNac exige apenas dígitos (tipicamente 6 posições).
+    ctrib_raw = _only_digits(empresa.get("codigo_lc116", "0105"))
+    ctrib_nac = (ctrib_raw + "0000")[:6] if len(ctrib_raw) < 6 else ctrib_raw[:6]
+    E("cTribNac", ctrib_nac, cserv)
+    E("cNBS", _only_digits(empresa.get("codigo_nbs", "120110100")), cserv)
     E("xDescServ", (nota.get("descricao") or "Serviço prestado")[:2000], cserv)
-    E("cMun", empresa.get("codigo_municipio", ""), cserv)
 
     # Valores
     valores = etree.SubElement(inf, f"{{{ns}}}valores")
